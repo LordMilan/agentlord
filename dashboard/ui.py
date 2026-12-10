@@ -1328,6 +1328,11 @@ body[data-sec=new] .cl,body[data-sec=new] .cvp,body[data-sec=settings] .cl,body[
 .pg{display:none;overflow-y:auto;min-height:0;padding:28px 32px 60px}
 body[data-sec=new] .pg[data-pg=new],body[data-sec=settings] .pg[data-pg=settings]{display:block}
 .pg-in{max-width:1100px;margin:0 auto}.pg-in.narrow{max-width:720px}
+/* settings use the whole width next to the rail (tables and card grids); long prose keeps a readable line length */
+@media (min-width:760px){.pg[data-pg="settings"]{padding:22px 22px 60px 18px}.pg[data-pg="settings"] .pg-in{max-width:none;margin:0}
+  .pg[data-pg="settings"] p.desc,.pg[data-pg="settings"] p.cdesc{max-width:900px}
+  .pg[data-pg="settings"] .cn-grid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}}
+@media (min-width:1500px){.pg[data-pg="settings"] .cn-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .pg h1{font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
 .pg-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}.pg-h h1{margin:0}
 .subtabs{display:flex;gap:6px;margin:0 0 16px;flex-wrap:wrap;border-bottom:1px solid var(--border)}

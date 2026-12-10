@@ -218,7 +218,7 @@ def teams():
             "state": ("Signed out: approve %s in Authenticator" % st["number"]) if out and st.get("number") else
                      "Signed out: sign-in page open" if out else "Signed in",
             "details": ["Teams Login Keeper checks every 5 min and renews by itself",
-                        "When Microsoft wants a real sign-in: Telegram + Needs you with the Authenticator number",
+                        "When Microsoft wants a real sign-in: %s with the Authenticator number" % ("Needs you" if needed.off("telegram") else "Telegram + Needs you"),
                         "Teammate asks: Teams Requests reads them every %d s and hands them to a Claude worker" % conns.poll_s("teams", 60),
                         "Tasks run: " + _teams_where(),
                         "Your Teams identity: " + _teams_me()]}
