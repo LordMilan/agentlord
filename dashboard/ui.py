@@ -960,8 +960,8 @@ function render(d){
   const par=n=>bots.find(b=>(BOT_ALIAS[b.name]||b.name)===n);
   const dsh=par('dashboard'), bh=par('bot-host');
   bots.forEach(b=>{if(/^(dashboard|bot-host|bot-tmux|tmux-keeper|claude-cred-sync|cred-sync)/.test(BOT_ALIAS[b.name]||b.name))b.onboth=true;});
-  if(dsh)bots.push({name:'push',running:dsh.running,bad:dsh.bad,state:dsh.state,role:null,inside:'Dashboard',ctl:false,log:false,onboth:true});
-  if(bh)bots.push({name:'order-sync',running:bh.running,bad:bh.bad,state:bh.state,role:null,inside:'Host Lease',ctl:false,log:false,onboth:true});
+  if(dsh)bots.push({name:'push',running:dsh.running,bad:dsh.bad,q:dsh.q,state:dsh.state,role:null,inside:'Dashboard',ctl:false,log:false,onboth:true});
+  if(bh)bots.push({name:'order-sync',running:bh.running,bad:bh.bad,q:bh.q,state:bh.state,role:null,inside:'Host Lease',ctl:false,log:false,onboth:true});
   logNames=bots.filter(b=>b.log).map(b=>b.name); if(view==='logs'&&!logSel&&logNames.length)loadLog(logDefault()); else renderLogChips();
   $('botsum').textContent='';
   setBadge('b-bots',bad?bad:''); $('b-bots').className='badge'+(bad?' red':'');
