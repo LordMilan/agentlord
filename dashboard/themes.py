@@ -8,7 +8,7 @@ Themes (localStorage 'theme', per device):
   auto    light from 07:00 to 18:00 on this device's clock, dimmed otherwise.
 Old stored values: '' and 'dark' -> dimmed (neon was never a deliberate choice), 'light' stays light.
 
-Home is always neon: the effective theme is 'neon' while sec == 'home', whatever is stored.
+Home (2026-12-10): light when the effective theme is light (home.py light layer), otherwise neon exactly as before.
 
 How: <html> gets ONE class th-dimmed | th-light | th-neon (the effective theme) and data-theme dark | light (so the
 older layers pick their dark / light base). The neon skin sits in its own <style id="skNeon"> (ui.page splits neon.CSS
@@ -25,7 +25,7 @@ NEON_TAIL_MARK = "/* ===== 2026-12-07 friendly bot names"
 HEAD_JS = r"""
 (function(){var D=document.documentElement,W=window;
 W.thNorm=function(v){return v==='light'||v==='neon'||v==='auto'||v==='dimmed'?v:'dimmed';};
-W.thEff=function(v,home){if(home)return 'neon';v=W.thNorm(v);if(v==='auto'){var h=new Date().getHours();return h>=7&&h<18?'light':'dimmed';}return v;};
+W.thEff=function(v,home){v=W.thNorm(v);if(v==='auto'){var h=new Date().getHours();v=h>=7&&h<18?'light':'dimmed';}if(home)return v==='light'?'light':'neon';return v;};
 W.thSet=function(v,home){var e=W.thEff(v,home);if(D.getAttribute('data-th')===e)return e;
   D.classList.remove('th-dimmed','th-light','th-neon');D.classList.add('th-'+e);D.setAttribute('data-th',e);
   D.setAttribute('data-theme',e==='light'?'light':'dark');
@@ -35,14 +35,14 @@ var pane=/[?&]pane=/.test(location.search),h=(location.hash||'#home').slice(1).s
 W.thSet(v,!pane&&(h==='home'||h===''));})();
 """
 
-JS = r"""/* theme (2026-12-07, themes.py): dimmed (default) | light | neon | auto (light 07:00-18:00, else dimmed). Home is always neon. */
+JS = r"""/* theme (2026-12-07, themes.py): dimmed (default) | light | neon | auto (light 07:00-18:00, else dimmed). Home: light if light, else neon. */
 const TH_ORDER=['dimmed','light','neon','auto'], TH_NAME={dimmed:'Dimmed',light:'Light',neon:'Neon',auto:'Auto (light by day, dimmed at night)'};
 let theme='dimmed';try{theme=thNorm(localStorage.getItem('theme')||'');}catch(e){}
 function thUi(){const b=$('themeBtn');if(b)b.title='Theme: '+TH_NAME[theme]+' (click to change)';
   document.querySelectorAll('#thOpts input').forEach(i=>i.checked=i.value===theme);}
 function applyTheme(){let home=false;try{home=!PANE&&sec==='home';}catch(e){} thSet(theme,home);thUi();}
 function setTheme(v){theme=thNorm(v);try{localStorage.setItem('theme',theme);}catch(e){}applyTheme();
-  let home=false;try{home=sec==='home';}catch(e){} toast('Theme: '+TH_NAME[theme]+(home?' (Home keeps its own look)':''));}
+  let home=false;try{home=sec==='home';}catch(e){} toast('Theme: '+TH_NAME[theme]+(home&&thEff(theme,false)!=='light'?' (Home: dark terminal)':''));}
 thUi();
 $('themeBtn').onclick=()=>setTheme(TH_ORDER[(TH_ORDER.indexOf(theme)+1)%TH_ORDER.length]);
 if($('thOpts'))$('thOpts').addEventListener('change',e=>{if(e.target&&e.target.name==='thm')setTheme(e.target.value);});

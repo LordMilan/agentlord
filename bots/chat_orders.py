@@ -237,6 +237,17 @@ BOARD_TOOL = os.path.join(bridge.DIR, "order-board.py")
 LESSON_TOOL = os.path.join(bridge.DIR, "core", "lessons.py")
 
 
+def directory_text(profile):
+    """People + workspaces + how to reach them (core/directory.py), built from live config at worker start, so
+    "send this to Jordan" from the owner reaches Jordan. Empty when nobody is configured."""
+    try:
+        import directory
+        return directory.block(profile)
+    except Exception as e:
+        log("directory block failed:", e)
+        return ""
+
+
 def lessons_text(name, scopes):
     """Active lessons for these scopes + how to add one."""
     try:
@@ -491,6 +502,7 @@ def handle(state, space, key, sender, text, thread):
     board("add", name, sender, space_name, thread, text)
     prompt += lessons_text(name, ["work", "dashboard"])
     prompt += COORD.format(session=name, board=BOARD_TOOL, snapshot=snapshot)
+    prompt += directory_text("teammate")
     submit_long(name, prompt)
     log("worker", name, "for", sender, repr(text[:60]))
     state.setdefault("pending_ack", {})[name] = {"space": space, "thread": thread, "sender": sender,
@@ -635,6 +647,7 @@ def start_owner_worker(state, req):
         board("note", name, f"started by {me} from the dashboard; continues {old}")
     prompt += lessons_text(name, ["work", "client", "dashboard"])
     prompt += COORD.format(session=name, board=BOARD_TOOL, snapshot=snapshot)
+    prompt += directory_text("owner")
     submit_long(name, prompt)
     return name
 

@@ -74,7 +74,7 @@ HTML = r"""
 """
 
 CSS = r"""
-/* ===== Home: hacker command center (2026-12-07). Forced dark inside Home, whatever the theme. ===== */
+/* ===== Home: hacker command center (2026-12-07). Dark by default; light variant at the end. ===== */
 body[data-sec=home] .ms{grid-template-columns:76px 1fr}
 body[data-sec=home] .cl,body[data-sec=home] .cvp{display:none}
 body[data-sec=home] .pg[data-pg=home]{display:block}
@@ -1124,6 +1124,7 @@ function hxAccess(){
 }
 
 /* ---------- code rain (canvas, ~20 fps desktop / 12 phone, DPR 1) ---------- */
+function hxLight(){return document.documentElement.classList.contains('th-light');}  // light Home = no rain
 const HX_GL='アイウエオカキクケコサシスセソタチツテトナニヌネノ'+'01234'+'56789'+'ABCDEF<>/{}$#=+*';
 function hxRainInit(){
   const c=$('hxRain'), w=c.clientWidth||innerWidth, h=c.clientHeight||innerHeight;
@@ -1136,7 +1137,7 @@ function hxRainFrame(ts){
   HX.raf=requestAnimationFrame(hxRainFrame);
   const fps=narrow.matches?8:20; if(ts-HX.last<1000/fps)return; HX.last=ts;
   hxPackets(ts);
-  if(narrow.matches)return;  // 2026-12-07 ui2: no code rain on phones (battery, clutter)
+  if(narrow.matches||hxLight())return;  // 2026-12-07 ui2: no code rain on phones (battery, clutter); none in light
   const c=$('hxRain'), x=c.getContext('2d'), fs=HX.fs, H=c.height;
   if(!HX.drops||c.width!==c.clientWidth||c.height!==c.clientHeight){hxRainInit();return;}
   x.fillStyle='rgba(3,6,11,0.13)'; x.fillRect(0,0,c.width,H);
@@ -1153,7 +1154,7 @@ function hxRainFrame(ts){
 }
 function hxAnim(run){
   cancelAnimationFrame(HX.raf); HX.raf=0;
-  if(run&&!HXRM.matches){if(!HX.drops&&!narrow.matches)hxRainInit();if(!narrow.matches||(HX.pk||[]).length)HX.raf=requestAnimationFrame(hxRainFrame);}
+  if(run&&!HXRM.matches){if(!HX.drops&&!narrow.matches&&!hxLight())hxRainInit();if(!narrow.matches||(HX.pk||[]).length)HX.raf=requestAnimationFrame(hxRainFrame);}
   clearInterval(HX.clk); HX.clk=0;
   if(run)HX.clk=setInterval(()=>{hxHero();},1000);
 }
@@ -1163,7 +1164,7 @@ const HX_CMDS={
   help:'list commands', status:'lease, bots, workers', ps:'workers (like htop)', open:'open <ORDER-id|session>: open that chat',
   needs:'what waits on you', chats:'chat list', home:'this screen', bots:'Settings > Bots', groups:'Settings > Groups', conn:'Settings > Connections',
   lease:'Settings > Active computer', logs:'logs [service]', new:'new [text]: New task page (pre-filled, not started)', sso:'AWS SSO sessions',
-  whoami:'accounts in use', theme:'cycle theme (Home stays dark)', date:'your local time', clear:'clear this screen'};
+  whoami:'accounts in use', theme:'cycle theme (Light = light Home; Dimmed/Neon = dark Home)', date:'your local time', clear:'clear this screen'};
 function hxOut(html,cls){const o=$('hxOut'), d=document.createElement('div');if(cls)d.className=cls;d.innerHTML=html;o.appendChild(d);
   while(o.children.length>200)o.firstChild.remove();o.scrollTop=o.scrollHeight;}
 function hxFind(q){
@@ -1201,7 +1202,7 @@ function hxRun(line){
     case 'whoami':{const g=grpData&&grpData.groups&&grpData.groups[0], A=g&&g.access||{}, gc=grpData&&grpData.connections.find(x=>x.id==='gchat');
       const u=A.claude?(A.claude.accounts||[]).find(x=>x.slot===A.claude.used)||{}:{};
       hxOut(esc(OWNER)+' · viewing from '+HOST+'\n  claude  acct '+esc(A.claude?A.claude.used:'?')+' '+esc(u.login||'')+'\n  chat    '+esc(gc?gc.account:'?')+'\n  github  '+esc((A.github||[]).filter(x=>x.active).map(x=>x.name).join(', ')||'?'));break;}
-    case 'theme':$('themeBtn').click();hxOut('<span class="p">theme for the other views: '+esc(theme||'auto')+' (Home stays dark)</span>');break;
+    case 'theme':$('themeBtn').click();hxOut('<span class="p">theme: '+esc(theme||'auto')+' (Home: '+(hxLight()?'light':'dark')+')</span>');break;
     case 'date':case 'time':hxOut(HX_D.format(new Date())+' '+hxClock()+' '+TZ_LABEL);break;
     case 'clear':case 'cls':$('hxOut').innerHTML='';break;
     case 'sudo':hxOut('you are not in the sudoers file. This incident will be reported. (navigation only)','a');break;
@@ -1262,3 +1263,141 @@ function homeVis(on){
 document.addEventListener('visibilitychange',()=>{if(HX.on)hxAnim(document.visibilityState==='visible');});
 HXRM.addEventListener&&HXRM.addEventListener('change',()=>{if(HX.on)hxAnim(document.visibilityState==='visible');});
 """
+
+# ===== Home light theme =====
+# Home follows the theme button: Light (or Auto by day) = the "light terminal" below; Dimmed / Neon / Auto at night = the
+# dark command center exactly as before (themes.thEff maps them to neon on Home). Every rule here is scoped to
+# :root.th-light, so the dark Home is byte-for-byte the same CSS as before. Text colours are WCAG AA (>= 4.5:1) on the
+# paper background and on white panels; status fills (--hx-*f) are brighter so green / amber / red stay distinct.
+# No glow, no code rain (canvas hidden + not drawn), no scanlines; the radar sweep stays, faint (multiply instead of screen).
+_LIGHT = r"""
+LT .hx{--hx-bg:#f5f3ec;--hx-p:#ffffff;--hx-b:rgba(8,116,79,.22);--hx-line:rgba(8,116,79,.22);--hx-t:#1c2a27;--hx-d:#566661;--hx-g:#08744f;
+  --hx-c:#0a6680;--hx-i:#4a44c2;--hx-a:#8a5800;--hx-r:#b3213f;--hx-m:#9c2490;--hx-gf:#16a06c;--hx-cf:#1491b5;--hx-af:#e09a00;--hx-rf:#d7324f;
+  background:var(--hx-bg);color:var(--hx-t);color-scheme:light}
+LT body[data-sec=home] .rail{background:#eceae2;border-right-color:#d9d6cc}
+LT body[data-sec=home] .rail .rb{color:#566661}
+LT body[data-sec=home] .rail .rb.on,LT body[data-sec=home] .rail .rb:hover{color:#08744f;background:rgba(8,116,79,.09)}
+LT body[data-sec=home] .rlogo{box-shadow:0 0 0 2px rgba(8,116,79,.35)}
+LT .hx-rain{display:none!important}
+LT .hx-beatdot,LT .hx-hchip.ok .hx-beatdot{animation:none!important;box-shadow:none!important}
+/* alert */
+LT .hx-alert{border-color:rgba(179,33,63,.55);background:linear-gradient(90deg,#fbe3e8,#fdf3f5);box-shadow:none;animation:none}
+LT .hx-al-b{color:var(--hx-r)}LT .hx-al-b b{background:var(--hx-rf);color:#fff}
+LT .hx-siren{background:var(--hx-rf);box-shadow:none}
+LT .hx-tick-in a{color:#6d1426}LT .hx-tick-in a b{color:#4a0d1a}
+LT .hx-btn{background:rgba(8,116,79,.07)}LT .hx-btn.red{border-color:rgba(179,33,63,.6);background:#fbe3e8;color:var(--hx-r)}
+LT .hx-btn:hover{filter:brightness(.95)}
+/* panels */
+LT .hx-p{box-shadow:0 1px 2px rgba(40,50,45,.07),0 6px 18px -14px rgba(40,50,45,.25)}
+LT .hx-p::before{opacity:.5}
+LT .hx-ph{color:var(--hx-t)!important}
+LT .hx-ph i{background:#cfd6d3}LT .hx-ph i:first-child{background:#ec6a5e}LT .hx-ph i:nth-child(2){background:#e0a92a}LT .hx-ph i:nth-child(3){background:#3fae50}
+/* topology */
+LT #hxTopo .eg.on{stroke:rgba(8,116,79,.45)}
+LT #hxTopo .eg.busy{stroke:rgba(8,116,79,.9);filter:none}
+LT #hxTopo .eg.rm{stroke:rgba(10,102,128,.55)}
+LT #hxTopo .eg.wt{stroke:rgba(160,100,0,.7)}
+LT #hxTopo .eg.idle{stroke:rgba(86,102,97,.35)}
+LT #hxTopo .eg.down{stroke:rgba(179,33,63,.6)}
+LT #hxTopo .eg.off{stroke:rgba(86,102,97,.3)}
+LT #hxTopo .eg.rt{stroke:rgba(160,100,0,.6)}
+LT #hxTopo .pk{fill:var(--hx-gf);filter:none}LT #hxTopo .pk.c{fill:var(--hx-cf);filter:none}LT #hxTopo .pk.a{fill:var(--hx-af);filter:none}
+LT #hxTopo .nd rect{fill:#ffffff;stroke:rgba(86,102,97,.5)}
+LT #hxTopo .nd text{fill:var(--hx-t)}LT #hxTopo .nd text.s{fill:var(--hx-d)}LT #hxTopo .nd .led{fill:#8a9894}
+LT #hxTopo .nd.run rect{stroke:var(--hx-gf)}LT #hxTopo .nd.run .led{fill:var(--hx-gf)}
+LT #hxTopo .nd.remote rect{stroke:var(--hx-cf)}LT #hxTopo .nd.remote .led{fill:var(--hx-cf)}
+LT #hxTopo .nd.wait rect{stroke:var(--hx-af)}LT #hxTopo .nd.wait .led{fill:var(--hx-af)}
+LT #hxTopo .nd.down rect{stroke:var(--hx-rf)}LT #hxTopo .nd.down .led{fill:var(--hx-rf)}LT #hxTopo .nd.down text{fill:var(--hx-r)}
+LT #hxTopo .nd.off text{fill:var(--hx-d)}
+LT #hxTopo .elb{fill:#6b4500;stroke:#ffffff}
+LT #hxTopo .nd.shared rect{stroke:#c77d00;fill:#fffaf0;filter:none}LT #hxTopo .nd.shared text.s{fill:#6b4500}
+LT #hxTopo .nd.hub rect{fill:#f1f0ff;stroke:rgba(74,68,194,.8)}LT #hxTopo .nd.hub text{fill:#2e2a8a}
+LT #hxTopo .nd.act rect{filter:none}
+LT #hxTopo .nd[data-k]:hover rect{fill:#eaf5ef}
+LT #hxTopo .ln.work rect{fill:rgba(8,140,80,.05);stroke:rgba(8,116,79,.35)}
+LT #hxTopo .ln.client rect{fill:rgba(200,130,0,.06);stroke:rgba(160,100,0,.4)}
+LT #hxTopo .ln.core rect{fill:rgba(86,102,97,.04);stroke:rgba(86,102,97,.35)}
+LT #hxTopo .ln.ctl rect{fill:rgba(74,68,194,.05);stroke:rgba(74,68,194,.45)}
+LT #hxTopo .ln.work .lnl{fill:#08744f}LT #hxTopo .ln.client .lnl{fill:#8a5800}LT #hxTopo .ln.core .lnl{fill:#566661}LT #hxTopo .ln.ctl .lnl{fill:#4a44c2}
+LT #hxTopo .col{fill:var(--hx-d)}
+LT .hx-legend .run::before{background:var(--hx-gf)}LT .hx-legend .remote::before{background:var(--hx-cf)}LT .hx-legend .wait::before{background:var(--hx-af)}
+LT .hx-legend .idle::before{background:#8a9894}LT .hx-legend .down::before{background:var(--hx-rf)}
+/* attention radar: sweep stays, faint */
+LT .rd-sweep{--sw:8,116,79;mix-blend-mode:multiply;filter:none;
+  background:conic-gradient(from 0deg,transparent 0deg 300deg,rgba(var(--sw),.01) 305deg,rgba(var(--sw),.05) 335deg,rgba(var(--sw),.14) 360deg)}
+LT .rd-sweep::after{background:linear-gradient(to top,rgba(var(--sw),.08),rgba(var(--sw),.5));box-shadow:none}
+LT .hx-radar.hot .rd-sweep{--sw:179,33,63}
+LT #hxRadSvg .bp circle.d{animation-name:hxblipL}
+@keyframes hxblipL{0%{transform:scale(1.7)}10%{transform:scale(1.15)}22%,100%{transform:none}}
+LT #hxRadSvg .rg{stroke:rgba(8,116,79,.22)}LT #hxRadSvg .rg.o{stroke:rgba(8,116,79,.45)}LT #hxRadSvg .rx{stroke:rgba(8,116,79,.22)}
+LT #hxRadSvg .bg{fill:#fbfcfa}
+LT #hxRadSvg .core{fill:rgba(8,116,79,.1);stroke:rgba(8,116,79,.45)}
+LT #hxRadSvg .core.a{fill:rgba(224,154,0,.14);stroke:rgba(160,100,0,.6)}LT #hxRadSvg .core.r{fill:rgba(215,50,79,.12);stroke:rgba(179,33,63,.7)}
+LT #hxRadSvg .sl{fill:var(--hx-d)}LT #hxRadSvg .sl.a{fill:var(--hx-a)}LT #hxRadSvg .sl.r{fill:var(--hx-r)}
+LT #hxRadSvg .clr{fill:var(--hx-g);filter:none}LT #hxRadSvg .clr2{fill:var(--hx-d)}
+LT #hxRadSvg .bp circle.d{stroke:#ffffff}
+LT #hxRadSvg .bp.g circle.d{fill:var(--hx-gf)}LT #hxRadSvg .bp.a circle.d{fill:var(--hx-af)}LT #hxRadSvg .bp.r circle.d{fill:var(--hx-rf)}
+LT #hxRadSvg .bp text{fill:var(--hx-t);stroke:#ffffff}LT #hxRadSvg .bp.g text{fill:var(--hx-d)}LT #hxRadSvg .bp.r text{fill:var(--hx-r)}
+LT #hxRadSvg .bp.r circle.p{stroke:var(--hx-rf)}
+LT #hxRadSvg .bp:hover circle.d,LT #hxRadSvg .bp:focus circle.d{stroke:var(--hx-t)}
+LT #hxRadSvg text.lb{fill:var(--hx-t);stroke:#ffffff}
+LT #hxRadSvg text.lb.g,LT #hxRadSvg text.lb.m{fill:var(--hx-d)}LT #hxRadSvg text.lb.a{fill:var(--hx-a)}LT #hxRadSvg text.lb.r{fill:var(--hx-r)}
+LT #hxRadSvg text.lbp{stroke:#ffffff}LT #hxRadSvg text.lbp.g,LT #hxRadSvg text.lbp.m{fill:var(--hx-d)}
+LT #hxRadSvg .ldr{stroke:rgba(28,42,39,.35)}LT #hxRadSvg .ldr.g,LT #hxRadSvg .ldr.m{stroke:rgba(86,102,97,.4)}
+LT #hxRadSvg .ldr.r{stroke:rgba(179,33,63,.55)}LT #hxRadSvg .ldr.a{stroke:rgba(160,100,0,.55)}
+LT #hxRadSvg .bp.soft circle.d{fill:#4f9c8a}LT #hxRadSvg .bp.y circle.d{fill:#b8a200}LT #hxRadSvg text.lb.y{fill:#6e6200}LT #hxRadSvg .ldr.y{stroke:rgba(140,125,0,.5)}
+LT .hx-ri.y{border-color:rgba(140,125,0,.5)}LT .hx-ri.y i{background:#b8a200}
+LT .hx-verdict.soft{border-color:rgba(140,125,0,.55);background:#fbf8dc;color:#5e5400}
+LT .hx-kt.warn{border-color:var(--hx-af)}LT .hx-kt.warn b{color:var(--hx-a)}
+LT .gg{background:rgba(8,116,79,.04);border-color:rgba(8,116,79,.15)}
+LT .gg .tr{stroke:rgba(86,102,97,.2)}LT .gg .vl{filter:none}LT .gg text{fill:var(--hx-t)}
+/* htop */
+LT .hx-tr{border-bottom-color:rgba(8,116,79,.1)}
+LT .hx-tr.hd{background:#dcebe4;color:#12332a}
+LT .hx-tr:not(.hd):hover{background:rgba(8,116,79,.06)}
+LT .hx-tr .id{color:var(--hx-t)}
+LT .hx-tr .grp{color:#08744f;border-color:rgba(8,116,79,.5)}
+LT .hx-tr .led{background:#8a9894}
+LT .hx-tr.work .led{background:var(--hx-gf);box-shadow:none}LT .hx-tr.work{background:linear-gradient(90deg,rgba(8,116,79,.07),transparent 60%)}
+LT .hx-tr.wait .led{background:var(--hx-af);box-shadow:none}LT .hx-tr.wait{background:linear-gradient(90deg,rgba(224,154,0,.12),transparent 60%)}
+LT .hx-tr.ready .led{background:var(--hx-cf)}
+LT .hx-tr.done .stt,LT .hx-wc.done .stt{color:#1f6b51}LT .hx-tr.exit .stt,LT .hx-wc.exit .stt{color:#5d6b70}
+LT .hx-tr.done,LT .hx-tr.exit{opacity:.8}LT .hx-tr.ended{opacity:.7}LT .hx-wc.ended{opacity:.78}  /* faded rows stay readable on paper */
+LT .hx-bar i{background:rgba(86,102,97,.18)}LT .hx-bar i.on{background:var(--hx-gf)}LT .hx-bar i.on.y{background:var(--hx-af)}LT .hx-bar i.on.r{background:var(--hx-rf)}
+/* log, logins, shell */
+LT .hx-logb,LT .hx-out{scrollbar-color:#b9cbc4 transparent}
+LT .hx-ln .t{color:#5f6e6a}
+LT .hx-ln.instr .tg{color:#08744f}LT .hx-ln.dtf .tg{color:#8a5800}LT .hx-ln.sess .tg{color:#0a5f8f}LT .hx-ln.err .m{color:#8f1a33}
+@keyframes hxnewL{0%{opacity:0;transform:translateY(5px);background:rgba(8,116,79,.14)}25%{opacity:1;transform:none}100%{background:transparent}}
+LT .hx-ln.nw{animation-name:hxnewL}
+LT .hx-logft{border-top-color:rgba(8,116,79,.12)}LT .hx-logft a:hover{color:var(--hx-t)}
+LT .hx-acsep{background:rgba(8,116,79,.12)}
+LT .hx-cli input{color:var(--hx-t)}LT .hx-cli input::placeholder{color:#8a9894}
+LT .hx-foot{color:var(--hx-d)}
+/* navbar */
+LT .hx-nav{background:rgba(250,249,245,.97);border-bottom-color:rgba(8,116,79,.25);box-shadow:0 1px 3px rgba(40,50,45,.06)}
+LT .hx-nb svg.mk{filter:none}
+LT .hx-nw b{color:var(--hx-t)}LT .hx-nw small{color:var(--hx-d)}
+LT .hx-hchip{border-color:rgba(8,116,79,.5);background:#e8f4ee;color:#0f3d2e}
+LT .hx-hchip b{color:#0b3326}LT .hx-hchip .bt{color:#2f5f50}
+LT .hx-hchip.warn{border-color:var(--hx-af);background:#fdf3dc}LT .hx-hchip.warn b,LT .hx-hchip.warn .bt{color:#6b4500}
+LT .hx-hchip.bad{border-color:var(--hx-rf);background:#fde6ea;box-shadow:none}LT .hx-hchip.bad b,LT .hx-hchip.bad .bt{color:#8f1a33}
+LT .hx-verdict{border-color:rgba(8,116,79,.45);background:#eaf5ef;color:#08744f}
+LT .hx-verdict.warn{border-color:var(--hx-af);background:#fdf3dc;color:#6b4500;box-shadow:none}
+LT .hx-verdict.bad{border-color:var(--hx-rf);background:#fde6ea;color:#8f1a33;box-shadow:none}
+LT .hx-hchip:hover,LT .hx-verdict:hover{box-shadow:0 0 0 3px rgba(8,116,79,.15)}
+LT .hx-clock b{color:var(--hx-t)}LT .hx-clock small{color:var(--hx-d)}
+/* radar list rows, phone worker cards */
+LT .hx-ri{background:rgba(8,116,79,.03)}LT .hx-ri i{background:var(--hx-af)}
+LT .hx-ri.r i{background:var(--hx-rf);box-shadow:none}LT .hx-ri.a{border-color:rgba(160,100,0,.55)}LT .hx-ri.r{border-color:rgba(179,33,63,.6);background:#fdeef1}
+LT .hx-sbn{color:var(--hx-d)}
+LT .hx-wc{background:#ffffff}LT .hx-wc .t{color:var(--hx-t)}
+LT .hx-wc.work{border-left-color:var(--hx-gf)}LT .hx-wc.wait{border-left-color:var(--hx-af);background:#fdf6e6}LT .hx-wc.ready{border-left-color:var(--hx-cf)}
+LT .hx-wc:hover{border-color:rgba(8,116,79,.45)}
+@media (max-width:759px){
+  LT body[data-sec=home] .tabs{background:rgba(255,255,255,.96);border-top-color:#d9dfdc}
+  LT body[data-sec=home] .tabs button{color:#566661}LT body[data-sec=home] .tabs button.on{color:#08744f}
+  LT body[data-sec=home] .tabs button.on svg{background:rgba(8,116,79,.1)}
+}
+"""
+CSS += _LIGHT.replace("LT ", ":root.th-light ")

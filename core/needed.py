@@ -32,7 +32,7 @@ CONNECTORS = {
 
 # canonical bot id -> (label, laptop systemd unit, lease/phone service name)
 BOTS = {
-    "chat-orders": ("Team Requests", "bot-chat-orders", "chat-orders"),
+    "chat-orders": ("GChat Requests", "bot-chat-orders", "chat-orders"),
     "gchat-bridge": ("Notes -> Claude", "bot-gchat", "gchat-bridge"),
     "alert-watcher": ("Alarm Triage", "bot-alert", "alert-watcher"),
     "teams-mediator": ("Teams Requests", "bot-teams-requests", "teams-requests"),

@@ -249,6 +249,7 @@ pre.log{margin:8px 0 0;max-height:62vh;overflow:auto;white-space:pre-wrap;font:1
 ICONS = {
     "needs": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
     "chats": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    "sched": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     "bots": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
     "lease": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10l-3-3M17 17H7l3 3"/></svg>',
     "settings": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
@@ -268,6 +269,7 @@ BODY = r"""
   <button class="rb" data-go="needs" title="Waiting for you" aria-label="Waiting for you">@@I_needs@@<span class="badge red zero" id="b-needs">0</span><span class="rl">For you</span></button>
   <button class="rb" data-go="new" title="New task" aria-label="New task">@@I_plus@@<span class="rl">New</span></button>
   <span class="rsp"></span>
+  <button class="rb" data-go="sched" title="Schedules: tasks Claude runs by itself on a timer" aria-label="Schedules">@@I_sched@@<span class="rl">Schedules</span></button>
   <button class="rb" data-go="bots" title="Bots" aria-label="Bots">@@I_bots@@<span class="badge" id="b-bots"></span><span class="rl">Bots</span></button>
   <button class="rb" data-go="settings" title="Settings" aria-label="Settings">@@I_settings@@<span class="badge" id="b-upd"></span><span class="rl">Settings</span></button>
   <button class="rb" id="themeBtn" title="Theme" aria-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></button>
@@ -367,7 +369,7 @@ BODY = r"""
       <div class="cfg-slot" data-cfg="keys"></div>
       <div class="panel" id="themeP">
         <div class="vhead"><h2>Appearance</h2></div>
-        <p class="desc">Colours for every view except Home (Home keeps its own dark look). Stored on this device; open multiview chats follow at once.</p>
+        <p class="desc">Colours for every view. Home follows Light; with Dimmed or Neon it keeps its dark command-center look. Stored on this device; open multiview chats follow at once.</p>
         <div class="kopts" id="thOpts" role="radiogroup" aria-label="Theme">
           <label><input type="radio" name="thm" value="dimmed"> <span><b>Dimmed</b> <span class="hx-dim">(recommended)</span> soft dark grey, calm colours, easy on the eyes</span></label>
           <label><input type="radio" name="thm" value="light"> <span><b>Light</b> warm off-white, for daytime</span></label>
@@ -533,7 +535,7 @@ const $=id=>document.getElementById(id);
    [label, description, group] */
 const BOT_NAMES={
   // [label, what it does (1-2 plain sentences), group, connects (sources -> targets)]
-  'chat-orders':['Team Requests',"Watches the Google Chat DMs and spaces in people.json; turns each teammate ask into an ORDER worker (Claude) on the active computer and tracks it on the board.",'work','Google Chat (DMs, spaces, @mentions, PR links) → ORDER workers → replies in the same thread'],
+  'chat-orders':['GChat Requests',"Watches the Google Chat DMs and spaces in people.json; turns each teammate ask into an ORDER worker (Claude) on the active computer and tracks it on the board.",'work','Google Chat (DMs, spaces, @mentions, PR links) → ORDER workers → replies in the same thread'],
   'alert-watcher':['Alarm Triage',"Reads alarm cards posted in Chat, has Claude look into each one and posts a short verdict (urgent or not, and why).",'work','Chat alarm spaces → verdict in the alarm thread'],
   'teams-mediator':['Teams Requests',"Reads teammates' Microsoft Teams chats, hands each ask to that person's Claude session (on this computer by default, or on a remote machine if you set one up; their permission switches apply) and posts the replies back in Teams as you. Questions for you go to Telegram and Needs you.",'client','Microsoft Teams (DMs, group chats) → Claude worker → Teams'],
   'teams-keeper':['Teams Login Keeper',"Keeps the Microsoft Teams login signed in (msteams CLI). When Microsoft wants a real sign-in it opens the sign-in page and sends you the Authenticator number on Telegram and in Needs you.",'client','Microsoft Teams login → Telegram + Needs you'],
@@ -622,7 +624,7 @@ function go(v,keepChat){
   applyTheme();
   document.querySelectorAll('[data-go]').forEach(b=>{const g=b.dataset.go;
     b.classList.toggle('on',g===v||(g==='chats'&&sec==='chats'&&clFilter!=='needs'&&v!=='needs')||(g==='needs'&&sec==='chats'&&clFilter==='needs')||
-      (g==='settings'&&sec==='settings'&&(narrow.matches||sub!=='bots'))||(g==='bots'&&sec==='settings'&&sub==='bots'&&!narrow.matches));});
+      (g==='settings'&&sec==='settings'&&(narrow.matches||(sub!=='bots'&&sub!=='sched')))||(g==='bots'&&sec==='settings'&&sub==='bots'&&!narrow.matches)||(g==='sched'&&sec==='settings'&&sub==='sched'&&!narrow.matches));});
   document.querySelectorAll('.subtabs [data-sub]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.sub===sub));});
   document.querySelectorAll('.subp').forEach(p=>p.classList.toggle('show',p.dataset.sub===sub));
   /* 2026-12-07: the bottom bar stays visible over an open chat on phones; Chats / For you there go back to the list */
@@ -909,7 +911,7 @@ function renderLogChips(){
   $('logchips').innerHTML=BOT_GROUPS.filter(g=>by[g[0]].length).map(([k,lab])=>'<div class="lgrp g-'+k+'"><span class="lgrp-n">'+lab+'</span>'+by[k].map(chip).join('')+'</div>').join('');
   $('logchips').querySelectorAll('button').forEach(b=>b.onclick=()=>loadLog(b.dataset.n));
 }
-/* 2026-12-07 ui2: default log = the last one picked, else Team Requests (chat-orders), else the first */
+/* 2026-12-07 ui2: default log = the last one picked, else GChat Requests (chat-orders), else the first */
 function logDefault(){let m='';try{m=localStorage.getItem('logSel')||'';}catch(e){}
   if(m&&logNames.includes(m))return m;
   return logNames.find(n=>(BOT_ALIAS[n]||n)==='chat-orders')||logNames[0];}
@@ -1093,12 +1095,23 @@ async function schedLoad(){
   $('schedTz').textContent='times in '+(d.tz||TZ_LABEL);
   const L=d.schedules||[];
   if(!L.length){$('schedList').innerHTML='<div class="small">No scheduled tasks. Add one in config/schedules.json.</div>';return;}
-  $('schedList').innerHTML=L.map(s=>{
+  /* active first (next run soonest, then most recent run), paused next, completed one-shots last under a collapsed
+     "Completed (N)" (open state kept across reloads) */
+  const lf=s=>s.last_fire||0,nx=s=>s.next||Infinity;
+  const top=L.filter(s=>!s.done&&s.enabled).sort((a,b)=>(nx(a)-nx(b))||(lf(b)-lf(a)))
+    .concat(L.filter(s=>!s.done&&!s.enabled).sort((a,b)=>lf(b)-lf(a)));
+  const comp=L.filter(s=>s.done).sort((a,b)=>lf(b)-lf(a));
+  $('schedList').innerHTML=top.map(schedCard).join('')+(comp.length?'<details class="sched-done" id="schedDone"'+(window.SCHED_DONE_OPEN?' open':'')+
+    ' style="margin-top:14px"><summary style="cursor:pointer"><b>Completed ('+comp.length+')</b> <span class="small">one-time tasks that already ran</span></summary>'+
+    comp.map(schedCard).join('')+'</details>':'');
+  const dd=$('schedDone');if(dd)dd.addEventListener('toggle',()=>{window.SCHED_DONE_OPEN=dd.open;});
+}
+function schedCard(s){
     const days=s.once?'once on '+schedEsc(s.date):s.days.length===7?'every day':s.days.join(', ');
     if(s.once&&!s.desc)s.desc='One-time schedule'+(s.teams?' for Teams ask '+s.teams+' (sent into its Teams session, revived if it ended)':'')+(s.source?', set from '+s.source:'')+'. Survives restarts and handovers.';
     const hist=(s.history||[]).slice().reverse().map(h=>'<li>'+schedWhen(h[0])+' &rarr; <a href="#" data-sched-open="'+schedEsc(h[1])+'">'+schedEsc(h[1])+'</a> <span class="small">('+schedEsc(h[2])+')</span></li>').join('');
     return '<div class="panel" style="margin:10px 0"><div class="vhead"><h3 style="margin:0">'+schedEsc(s.title)+'</h3><span class="sp"></span>'+
-      '<span class="pill"><span class="dot" style="background:'+(s.enabled?'var(--ok,#3fb950)':'var(--muted,#888)')+'"></span>'+(s.done?'completed':s.enabled?'active':'paused')+'</span></div>'+
+      '<span class="pill"><span class="dot" style="background:'+(s.enabled&&!s.done?'var(--ok,#3fb950)':'var(--muted,#888)')+'"></span>'+(s.done?'completed':s.enabled?'active':'paused')+'</span></div>'+
       (s.group?'<div class="small">'+schedEsc(s.group)+' &middot; runs on '+(s.host==='active'?'the active computer (laptop, phone when the laptop is down)':'the '+schedEsc(s.host))+'</div>':'')+
       '<p class="desc">'+schedEsc(s.desc)+'</p>'+
       '<div class="small">When: <b>'+schedEsc(s.time)+' '+TZ_LABEL+', '+days+'</b> &middot; next: <b>'+(s.enabled?schedWhen(s.next):'paused')+'</b> &middot; last: '+schedWhen(s.last_fire)+
@@ -1107,7 +1120,7 @@ async function schedLoad(){
       '<div class="row" style="margin-top:8px"><button class="btn primary sm" data-sched-run="'+schedEsc(s.id)+'">Run now</button>'+
       '<button class="btn sm'+(s.enabled?' warn':'')+'" data-sched-tog="'+schedEsc(s.id)+'" data-on="'+(s.enabled?0:1)+'">'+(s.enabled?'Pause':'Resume')+'</button></div>'+
       '<details style="margin-top:8px"><summary class="small">Task text the worker gets</summary><pre class="small" style="white-space:pre-wrap">'+schedEsc(s.text)+'</pre></details>'+
-      (hist?'<details><summary class="small">Recent runs</summary><ul class="small">'+hist+'</ul></details>':'')+'</div>';}).join('');
+      (hist?'<details><summary class="small">Recent runs</summary><ul class="small">'+hist+'</ul></details>':'')+'</div>';
 }
 document.addEventListener('click',async ev=>{
   const r=ev.target.closest('[data-sched-run]'),t=ev.target.closest('[data-sched-tog]'),o=ev.target.closest('[data-sched-open]');
