@@ -20,6 +20,7 @@ import socket
 
 import config  # config/env.secret + config/*.json
 import lease
+import panetext  # 2026-12-10: pane text without the prompt suggestion
 import paths
 import tgnet
 
@@ -285,15 +286,22 @@ def start_session(state, alias, suffix=""):
     return None
 
 
+def capture(*args):
+    """capture-pane as plain text without Claude Code's grey prompt suggestion (core/panetext.py, 2026-12-10):
+    a suggestion in the input box is not unsent text, so submit() never presses Enter on it."""
+    rc, out = tmux("capture-pane", "-e", *args)
+    return rc, panetext.plain(out)
+
+
 def is_busy(name):
     # the status line is truncated when a narrow client (the phone) is attached: "esc to int…"
-    _, out = tmux("capture-pane", "-p", "-t", name)
+    _, out = capture("-p", "-t", name)
     return "esc to int" in out
 
 
 def activity(name):
     """One-line summary of what Claude is doing: its spinner line plus the latest tool call."""
-    _, out = tmux("capture-pane", "-p", "-t", name, "-S", "-60")
+    _, out = capture("-p", "-t", name, "-S", "-60")
     lines = [l.strip() for l in out.splitlines() if l.strip()]
     spinner = next((l for l in reversed(lines) if re.search(r"\(\d+m? ?\d*s", l) and "…" in l), "")
     tool = next((l for l in reversed(lines) if l.startswith("●")), "")
@@ -329,7 +337,7 @@ def wait_ready(name, timeout=120):
     """Claude takes a while to boot in proot; keys sent before its prompt is up are lost."""
     end = time.time() + timeout
     while time.time() < end:
-        _, out = tmux("capture-pane", "-p", "-t", name)
+        _, out = capture("-p", "-t", name)
         # Claude's input box is the "❯" prompt line; it shows at any width, unlike the status line
         # ...but a first-run dialog (folder trust etc.) also uses "❯" for its options
         if "Enter to confirm" not in out and any(l.lstrip().startswith("❯") for l in out.splitlines()):
@@ -350,7 +358,7 @@ def submit(name, text):
     probe = text.strip().splitlines()[0][:20] if text.strip() else ""
     for _ in range(30):
         time.sleep(2)
-        _, out = tmux("capture-pane", "-p", "-t", name)
+        _, out = capture("-p", "-t", name)
         box = [l for l in out.splitlines() if l.lstrip().startswith("❯")]
         if not box:
             return
@@ -378,7 +386,7 @@ def claude_command(cfg, active, text):
     time.sleep(0.3)
     tmux("send-keys", "-t", active, "Enter")
     time.sleep(4)
-    _, out = tmux("capture-pane", "-p", "-t", active)
+    _, out = capture("-p", "-t", active)
     send(cfg, "\n".join(l for l in out.splitlines() if l.strip())[-3500:] or "(nothing on screen)", pre=True)
     if is_busy(active):
         open(PENDING.format(active), "w").close()  # it started a real turn: the reply comes later
@@ -395,7 +403,7 @@ LOGIN_FAILED = re.compile(r"(?i)oauth error|invalid code|press enter to retry|lo
 
 def screen_bottom(name, lines=14):
     """The bottom of the pane, where Claude draws dialogs (the chat above may quote the same words)."""
-    _, out = tmux("capture-pane", "-p", "-J", "-t", name)
+    _, out = capture("-p", "-J", "-t", name)
     return "\n".join([l for l in out.splitlines() if l.strip()][-lines:])
 
 
@@ -512,7 +520,7 @@ def claude_login(cfg, active):
     url, picked = None, False
     for _ in range(25):
         time.sleep(2)
-        _, out = tmux("capture-pane", "-p", "-J", "-t", LOGIN, "-S", "-80")
+        _, out = capture("-p", "-J", "-t", LOGIN, "-S", "-80")
         url = oauth_url(out)
         if url:
             break
@@ -520,7 +528,7 @@ def claude_login(cfg, active):
             tmux("send-keys", "-t", LOGIN, "Enter")      # the first option is selected by default
             picked = True
     if not url:
-        _, out = tmux("capture-pane", "-p", "-t", LOGIN)
+        _, out = capture("-p", "-t", LOGIN)
         return send(cfg, "No sign-in link showed up. Login screen:\n" + "\n".join(l[:200] for l in out.splitlines() if l.strip())[-2500:], pre=True)
     send(cfg, f"Login for {os.path.basename(cdir)}. Open this, sign in with the account you want, then send /code <the code it shows>:")
     return api(cfg, "sendMessage", chat_id=cfg["chat_id"], text=url, disable_web_page_preview=True)
@@ -745,7 +753,7 @@ def handle(cfg, state, text):
         active = state["active"]
         send(cfg, f"Started {active}. Booting, your message is queued.")
     if cmd == "/screen":
-        _, out = tmux("capture-pane", "-p", "-t", active, "-S", "-40")
+        _, out = capture("-p", "-t", active, "-S", "-40")
         return send(cfg, out.rstrip(), pre=True)
     if cmd == "/esc":
         tmux("send-keys", "-t", active, "Escape")
@@ -773,7 +781,7 @@ def handle(cfg, state, text):
         ok = False
         for _ in range(20):
             time.sleep(2)
-            _, out = tmux("capture-pane", "-p", "-J", "-t", LOGIN)
+            _, out = capture("-p", "-J", "-t", LOGIN)
             if re.search(r"(?i)login successful|logged in as", out):
                 ok = True
                 tmux("send-keys", "-t", LOGIN, "Enter")

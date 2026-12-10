@@ -1,0 +1,13 @@
+{
+ "ts": "2026-12-10T22:35:00Z",
+ "name": "ORDER-2235",
+ "text": "My request: \"Which bots use the most?\"\n\nRead the stats and tell me which bots cost the most.",
+ "chat_reply": false,
+ "context": {},
+ "by": "dashboard laptop",
+ "cwd": "app",
+ "label": "Bots & services: Which bots use the most",
+ "result": "started",
+ "worker": "ORDER-2235",
+ "at": "2026-12-10T22:35:02Z"
+}

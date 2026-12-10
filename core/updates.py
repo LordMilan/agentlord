@@ -304,8 +304,9 @@ section "Updating (and finishing or repairing an install)", and follow it. In sh
    origin (`git rebase origin/<default branch>`); never `reset --hard`, never force anything, never lose a commit.
 3. Read CHANGELOG.md from the old version to the new one ("Update steps" of each version: new dependencies,
    config migrations, new optional bots) and do those steps.
-4. Finish / repair the install: `python3 scripts/setup.py check` and fix every missing required item (install
-   missing deps, user-level when there is no sudo; ask once before any sudo). Compare with the install rounds in
+4. Finish / repair the install: `python3 scripts/setup.py check` and fix every missing required item: first
+   `python3 scripts/setup.py deps --install` (user-level, no sudo, idempotent), then ask me to run any system-package
+   command `check` still prints. Compare with the install rounds in
    INSTALL_WITH_AI.md and finish half-done steps (owner, Claude folder login via `python3 core/claude_login.py`,
    connectors that are on but not signed in). Stop stuck tmux sessions of an older install (a worker sitting on a
    "Do you trust the files in this folder?" or login screen: `tmux kill-session -t <name>` for ORDER-* sessions

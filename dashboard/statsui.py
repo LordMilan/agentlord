@@ -105,6 +105,7 @@ const ST_CL=[['alone','handled by the bots alone'],['needed','needed you'],['sto
 async function statsLoad(force){
   if(ST.busy)return; if(!force&&ST.d&&Date.now()-ST.at<120000){statsPaint();return;}
   ST.busy=true;
+  if(!ST.d&&$('stView')&&typeof ldrHtml==='function')$('stView').innerHTML=ldrHtml('Loading stats\u2026');  // shared loader + tip (chatui.py)
   try{const r=await fetch(api('/api/stats'+(force?'?force=1':'')),{headers:{'X-Dash':'1'}});if(!r.ok)throw new Error('HTTP '+r.status);
     const d=await r.json(); if(d.error)throw new Error(d.error); ST.d=d; ST.at=Date.now();}
   catch(e){const m='<div class="cdesc">Could not load the stats: '+esc(''+e)+'</div>';if($('stView'))$('stView').innerHTML=m;if($('hxAutoB'))$('hxAutoB').innerHTML=m;ST.busy=false;return;}

@@ -391,8 +391,8 @@ function mvPickRender0(){
         '<span class="rc-dot '+r.cls+'"></span></div><div class="rc-m"><div class="rc-top"><span class="rc-name">'+esc(ttl)+'</span>'+
         (r.kind==='teams'?'<span class="mv-k t">Teams</span>':'')+(op?'<span class="mv-k">open</span>':'')+'<span class="rc-time">'+rowTime(r.t)+'</span></div>'+
         '<div class="rc-bot"><span class="rc-pv">'+esc(r.sub||'')+'</span></div></div></div>';}).join('');};
-  $('mvPkL').innerHTML='<div class="rc rc-new" role="button" tabindex="0" data-new="1"><div class="rc-av" style="background:var(--accent,#5b8cff)">+</div><div class="rc-m"><div class="rc-top"><span class="rc-name">New task</span><span class="rc-time">Alt + N</span></div><div class="rc-bot"><span class="rc-pv">Start a new Claude worker in this pane</span></div></div></div>'+(sec(['person'],'People',40)+sec(['task','teams'],'Tasks',q?80:30)+sec(['session'],'Sessions',30))||
-    '<div class="cl-empty">'+(lastAct?'No chats match.':'Loading...')+'</div>';
+  $('mvPkL').innerHTML='<div class="rc rc-new" role="button" tabindex="0" data-new="1"><div class="rc-av" style="background:var(--accent,#5b8cff)">+</div><div class="rc-m"><div class="rc-top"><span class="rc-name">New task</span><span class="rc-time">Alt + N</span></div><div class="rc-bot"><span class="rc-pv">Start a new Claude worker in this pane</span></div></div></div>'+((sec(['person'],'People',40)+sec(['task','teams'],'Tasks',q?80:30)+sec(['session'],'Sessions',30))||
+    (lastAct?'<div class="cl-empty">No chats match.</div>':ldrHtml('Loading chats\u2026')));
 }
 function mvPick(rep){
   if(!rep&&MV.panes.length>=mvMax()){toast('All '+mvMax()+' panes are in use: close one first');return;}

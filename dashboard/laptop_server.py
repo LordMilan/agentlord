@@ -825,9 +825,10 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self._json({"ok": False, "msg": "bad json"}, 400)
         action = body.get("action", "")
-        if action in ("session_send", "needs_clear", "chat_post", "session_resume", "order_rename", "msg_delete") and body.get("host") == "phone":
+        if action in ("session_send", "needs_clear", "chat_post", "session_resume", "order_rename", "msg_delete", "order_archive", "order_delete") and body.get("host") == "phone":
             # 2026-12-04: a phone card: the phone types it / keeps the dismissal (and logs it)
-            fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg", "bypass", "stuck") if k in body}
+            fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg", "bypass", "stuck", "on", "transcript",
+                                                    "force", "again") if k in body}
             d, err = phone_call("/api/action", fb, timeout=90)
             if d is None and action == "session_resume":
                 # 2026-12-07: the phone is unreachable: move the order here from the synced copy and resume it
@@ -997,6 +998,17 @@ class Handler(BaseHTTPRequestHandler):
                 if ok and not body.get("mirror"):
                     threading.Thread(target=phone_call, args=("/api/action", {"action": "seen_mark", "items": body.get("items"),
                                                                            "mirror": 1}), daemon=True).start()
+            elif action == "order_archive":  # 2026-12-10: Archive / Unarchive a chat (hidden, everything kept)
+                sname = str(body.get("name", ""))
+                ok, msg = activity.archive_order(ACT_CFG, sname, body.get("on") is not False)
+                record(sname, msg if ok else "archive FAILED (" + msg[:60] + ")", "laptop dashboard")
+                return self._json({"ok": ok, "msg": msg, "host": "laptop"})
+            elif action == "order_delete":  # 2026-12-10: Delete a chat (confirmed twice in the browser when it works)
+                sname = str(body.get("name", ""))
+                ok, msg, ex = activity.delete_order(ACT_CFG, sname, transcript=body.get("transcript") is True,
+                                                    force=body.get("force") is True)
+                record(sname, msg if ok else "delete FAILED (" + msg[:60] + ")", "laptop dashboard")
+                return self._json(dict(ex, ok=ok, msg=msg, host="laptop"))
             elif action == "order_rename":
                 # names2: "<owner> (Name)": name / rename / un-name an order or session of this host
                 sname = str(body.get("name", ""))

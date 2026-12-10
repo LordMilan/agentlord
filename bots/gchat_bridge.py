@@ -99,7 +99,7 @@ def handle(state, text, thread):
     if cmd == "/restart":
         return say(f"Restarted {s}.", thread)
     if cmd == "/screen":
-        _, out = bridge.tmux("capture-pane", "-p", "-t", s, "-S", "-40")
+        _, out = bridge.capture("-p", "-t", s, "-S", "-40")
         return say(f"[{s}]\n```\n" + out.rstrip()[-3800:] + "\n```", thread)
     if cmd == "/esc":
         bridge.tmux("send-keys", "-t", s, "Escape")

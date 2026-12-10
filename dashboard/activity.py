@@ -13,6 +13,7 @@ import html as _html
 import hashlib
 import json
 import shlex
+import shutil
 import os
 import re
 import subprocess
@@ -207,7 +208,7 @@ AGENT_ROW_RE = re.compile(r"^\s*[◯●◉○◐◑◒◓]\s+(\S+)\s*(.*)$")
 
 def pane_activity(cfg, name):
     """(state, hint) from the pane: working (a turn running or a background shell/task) or None."""
-    rc, out = _tmux(cfg, "capture-pane", "-p", "-t", "=" + name + ":")
+    rc, out = _cap_plain(cfg, "-p", "-t", "=" + name + ":")
     r = pane_state(out if rc == 0 else "")
     return r["state"], r["hint"]
 
@@ -338,7 +339,7 @@ def session_state(cfg, name, now=None, act=None):
     c = _pstate.get(name)
     if c and now - c[0] <= 10:
         return c[1], c[2]
-    rc, out = _tmux(cfg, "capture-pane", "-p", "-t", "=" + name + ":")
+    rc, out = _cap_plain(cfg, "-p", "-t", "=" + name + ":")
     ps = pane_state(out if rc == 0 else "")
     try:
         tx = tx_status(find_transcript(cfg, name))
@@ -521,8 +522,15 @@ def parse_pane(text):
     return res
 
 
+def _cap_plain(cfg, *args):
+    """tmux capture-pane with escapes (-e), returned as plain text without Claude Code's grey prompt suggestion
+    (2026-12-10: "❯ yes, check the current state" is a suggestion, not the owner's unsent input)."""
+    rc, out = _tmux(cfg, "capture-pane", "-e", *args)
+    return rc, stuck.strip(out) if rc == 0 else out
+
+
 def _capture(cfg, name, n=PANE_LINES):
-    rc, out = _tmux(cfg, "capture-pane", "-p", "-J", "-t", "=" + name + ":", "-S", "-%d" % n)
+    rc, out = _cap_plain(cfg, "-p", "-J", "-t", "=" + name + ":", "-S", "-%d" % n)
     return out if rc == 0 else ""
 
 
@@ -639,7 +647,7 @@ def slash_command(cfg, name, target, cmd):
     prev = None
     for _ in range(8):  # panels draw within a few seconds (/usage fetches the limits): wait until the screen settles
         time.sleep(1.5)
-        _, pane = _tmux(cfg, "capture-pane", "-p", "-t", target)
+        _, pane = _cap_plain(cfg, "-p", "-t", target)
         if pane == prev and not re.search(r"(?i)loading|scanning", pane):
             break
         prev = pane
@@ -652,7 +660,7 @@ def slash_command(cfg, name, target, cmd):
         return any(l.lstrip().startswith("\u276f") for l in ls)
     panel = False
     for _ in range(3):  # a panel (/usage, /status, /model ...) hides the input box: Escape until it is back
-        _, pn = _tmux(cfg, "capture-pane", "-p", "-t", target)
+        _, pn = _cap_plain(cfg, "-p", "-t", target)
         if has_box(pn) or re.search(r"(?i)esc to interrupt", pn):
             break
         panel = True
@@ -724,12 +732,39 @@ def answer_stuck(cfg, name, choice):
     else:
         return False, "nothing to send"
     mark_answered(name)
-    for _ in range(6):  # tell the page when the screen moved on
-        time.sleep(0.5)
+    if moved(cfg, name, st):
+        return True, what
+    if lab is not None and not o.get("text"):
+        # 2026-12-10: the screen did not change (keys sent while Claude was still drawing it, or this screen wants the
+        # other kind of key). Read it again and press ONE more time: the fresh key for the same row when the cursor
+        # moved meanwhile, else the alternative (digit <-> arrows).
+        tried = [o.get("key")]
+        for _ in range(2):  # at most two more presses: the fresh/same key once, then the alternative once
+            now = stuck.detect(_capture(cfg, name, 60))
+            o2 = next((x for x in (now or {}).get("options") or [] if x["label"] == lab), None)
+            if not (now and o2 and now["kind"] == st["kind"]):
+                return True, what
+            k2 = o2.get("key") if o2.get("key") not in tried[1:] else None
+            if not k2 or (k2 == tried[0] and len(tried) > 1):
+                k2 = next((k for k in (o2.get("alt"), o.get("alt")) if k and k not in tried), None)
+            if not k2 or not keys(k2):
+                break
+            tried.append(k2)
+            if moved(cfg, name, now):
+                return True, what + "; the screen did not change, pressed %s again" % k2 if k2 == tried[0] else \
+                    what + "; the screen did not change, pressed %s instead" % k2
+        return True, what + " (the screen still shows the same question: check it)"
+    return True, what + " (the screen still shows the same question: check it)"
+
+
+def moved(cfg, name, st, tries=6, gap=0.5):
+    """True once the pane no longer shows the stuck screen `st` (gone, or another screen)."""
+    for _ in range(tries):
+        time.sleep(gap)
         now = stuck.detect(_capture(cfg, name, 60))
         if not now or now["sig"] != st["sig"]:
-            return True, what
-    return True, what + " (the screen still shows the same question: check it)"
+            return True
+    return False
 
 
 def send_to_session(cfg, name, text=None, key=None, ask=None, stuck_choice=None):
@@ -749,6 +784,9 @@ def send_to_session(cfg, name, text=None, key=None, ask=None, stuck_choice=None)
         return False, "bad session name"
     if name not in tmux_live(cfg):
         return False, name + " is not running on this host"
+    if str(name).startswith("ORDER-") and claude_alive(cfg, name) is False:
+        # 2026-12-10: only a shell is left in the pane: typing there would run the text as a shell command
+        return False, "Claude is not running in %s any more: press Start again (or Resume)" % name
     if ask:  # 2026-12-10 interview mode
         return answer_ask(cfg, name, ask)
     if stuck_choice:  # 2026-12-10 stuck-screen card
@@ -760,7 +798,7 @@ def send_to_session(cfg, name, text=None, key=None, ask=None, stuck_choice=None)
         sent = " ".join(str(text or "").split())
         for _ in range(6):
             time.sleep(0.7)
-            _, pane = _tmux(cfg, "capture-pane", "-p", "-t", target)
+            _, pane = _cap_plain(cfg, "-p", "-t", target)
             box = [l for l in pane.splitlines() if l.lstrip().startswith("❯")]
             cur = box[-1].lstrip()[1:].strip() if box else ""
             if cur and ("from the dashboard" in cur or "-dash-" in cur or (sent and sent[:15] in cur)):
@@ -809,7 +847,7 @@ def send_to_session(cfg, name, text=None, key=None, ask=None, stuck_choice=None)
     probe = text[:20]
     for _ in range(30):
         time.sleep(2)
-        _, pane = _tmux(cfg, "capture-pane", "-p", "-t", target)
+        _, pane = _cap_plain(cfg, "-p", "-t", target)
         box = [l for l in pane.splitlines() if l.lstrip().startswith("❯")]
         if not box:
             return True, "sent"
@@ -1478,8 +1516,12 @@ def build(cfg):
         workers.append(c)
     for name, act in live.items():
         if name.startswith("ORDER-") and name not in board:
-            c = _card(cfg, name, arch.get(name) or {}, "starting" if name in pend else _state(name, live, now), elive, now, host,
-                      mine.get(name))
+            # 2026-12-10 (ORDER-2255): "starting" only until its task reached Claude (a transcript exists); a live
+            # order that already talks is a normal conversation, also inside the request's 10 min window and with no
+            # board entry
+            starting = name in pend and not find_transcript(cfg, name)
+            c = _card(cfg, name, arch.get(name) or {}, "starting" if starting else _state(name, live, now), elive, now,
+                      host, mine.get(name))
             if name in pend:
                 c.update(who=_own(), short=_own() + " · dashboard", ask=_one(_promptfold.clean_ask(pend[name][0].get("text")), 200))
             c["act"] = int(elive.get(name) or 0)
@@ -1487,9 +1529,35 @@ def build(cfg):
     for name, (r, picked) in pend.items():  # 2026-12-04: queued, not yet a tmux session
         if name in live or name in board or str(r.get("result", "")).startswith("failed"):
             continue
+        if picked and r.get("at") and now - (_iso_epoch(r["at"]) or now) > 90 and not find_transcript(cfg, name):
+            continue  # 2026-12-10: picked up, but its tmux session is gone and nothing was saved: a "could not start"
+            #           card below, not "starting" for the rest of the 10 min window
         c = _card(cfg, name, {}, "starting", live, now, host)
         c.update(who=_own(), short=_own() + " · dashboard", ask=_one(_promptfold.clean_ask(r.get("text")), 200),
                  t=_iso_epoch(r.get("ts") or "") or int(now))
+        workers.append(c)
+    # 2026-12-10: a dashboard order whose Claude exited before it wrote anything (no board entry, no transcript, no
+    # tmux session) stays visible for 24 h as an ended card with its request text, so it can be started again,
+    # archived or deleted (it used to vanish 10 min after the request, or show as an empty person card)
+    have = {w["name"] for w in workers}
+    for p in glob.glob(os.path.join(_req_dir(cfg), "done", "*.json")):
+        try:
+            if now - os.path.getmtime(p) > 86400:
+                continue
+            r = json.load(open(p))
+        except Exception:
+            continue
+        name = r.get("worker") or r.get("name") or ""
+        if not str(name).startswith("ORDER-") or name in have or name in live or name in board or name in arch:
+            continue
+        if find_transcript(cfg, name):
+            continue
+        c = _card(cfg, name, {}, "ended", live, now, host)
+        c.update(who=_own(), short=_own() + " · dashboard", ask=_one(_promptfold.clean_ask(r.get("text")), 200),
+                 t=_iso_epoch(r.get("ts") or "") or int(now), resumable=False, stop="stopped", crashed=False,
+                 nostart=True, startp="Could not start: Claude had not saved anything yet")
+        c["act"] = c["t"]
+        have.add(name)
         workers.append(c)
     for w in workers:  # 2026-12-10: the step a starting worker is on, for the chat list row
         if w.get("name") in pend and w.get("status") in ("starting", "working", "idle"):
@@ -1700,8 +1768,149 @@ def build(cfg):
     sessions = [{"name": n, "host": host, "act": elive.get(n, a), "working": _state(n, live, now) == "working", "hint": state_hint(n),
                  "label": order_label(cfg, n, sn)}
                 for n, a in sorted(live.items()) if n not in NOT_CLAUDE]
+    workers, needs, archived = split_archived(cfg, workers, needs)
     return {"host": host, "needs": needs, "workers": workers, "gchat": gchat, "instr": instr, "ws": ws, "alerts": alerts,
-            "sessions": sessions, "ts": int(now), "seen": load_seen(cfg)}
+            "sessions": sessions, "ts": int(now), "seen": load_seen(cfg), "archived": archived}
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-10: Archive / Delete a chat (the chat's ... menu, the chat list row, a person-view card, a multiview pane)
+# Archive = hidden from Chats, Needs you and Home, everything kept; "Archived (N)" at the bottom of the chat list
+# restores it. Stored per host in orders/archived.json {name: epoch}.
+# Delete = the tmux session is closed, the order leaves the board + archive lists, its orders/<O>-* files (+ run
+# script, requests) move to orders/trash/<epoch>-<O>/ (kept 7 days, restorable by moving them back), the Claude
+# transcript stays unless the owner ticked "also delete the transcript". Only ORDER-* chats; never the owner's main
+# sessions (MAIN, KEEPER, GLOBAL*, LAPTOP and every other named session).
+# ---------------------------------------------------------------------------
+TRASH_DAYS = 7
+PROTECTED_RE = re.compile(r"^(?:GLOBAL\d*|LAPTOP|KEEPER|MAIN)$")  # named sessions never start with ORDER- anyway
+
+
+def _archived_path(cfg):
+    return os.path.join(cfg["bot_dir"], "orders", "archived.json")
+
+
+def load_archived(cfg):
+    try:
+        d = json.load(open(_archived_path(cfg)))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_archived(cfg, d):
+    p = _archived_path(cfg)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".tmp", "w") as f:
+        json.dump(d, f)
+    os.replace(p + ".tmp", p)
+
+
+def can_remove(name):
+    """Archive/Delete are for ORDER-* chats only, never a main session."""
+    return bool(SAFE.match(name or "")) and str(name).startswith("ORDER-") and not PROTECTED_RE.match(name)
+
+
+def split_archived(cfg, workers, needs):
+    """(workers, needs, archived cards) with every archived ORDER taken out of workers + needs."""
+    arc = load_archived(cfg)
+    if not arc:
+        return workers, needs, []
+    keep, out = [], []
+    for w in workers:
+        if w.get("name") in arc and str(w.get("name")).startswith("ORDER-"):
+            out.append(dict(w, archived_at=arc[w["name"]]))
+        else:
+            keep.append(w)
+    gone = {w["name"] for w in out}
+    return keep, [n for n in needs if n not in gone], out
+
+
+def archive_order(cfg, name, on=True):
+    if not can_remove(name):
+        return False, "only ORDER chats can be archived"
+    d = load_archived(cfg)
+    if on:
+        d[name] = int(time.time())
+    else:
+        d.pop(name, None)
+    _save_archived(cfg, d)
+    return True, ("archived " if on else "restored ") + name
+
+
+def _busy_now(cfg, name):
+    try:
+        return pane_state(_capture(cfg, name, 40)).get("state") == "working"
+    except Exception:
+        return False
+
+
+def _purge_trash(cfg):
+    t = os.path.join(cfg["bot_dir"], "orders", "trash")
+    for d in glob.glob(os.path.join(t, "*")):
+        try:
+            if time.time() - os.path.getmtime(d) > TRASH_DAYS * 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def delete_order(cfg, name, transcript=False, force=False):
+    """Returns (ok, msg, extra). extra = {"confirm": "working"} when the session is busy and force is not set."""
+    if not can_remove(name):
+        return False, "only ORDER chats can be deleted (never a main session)", {}
+    od = os.path.join(cfg["bot_dir"], "orders")
+    live = name in tmux_live(cfg)
+    if live and not force and _busy_now(cfg, name):
+        return False, "%s is working right now: confirm again to stop it and delete" % name, {"confirm": "working"}
+    tx = find_transcript(cfg, name) if transcript else None
+    if live:
+        _tmux(cfg, "kill-session", "-t", "=" + name)
+    stamp = "%d-%s" % (int(time.time()), name)
+    dest = os.path.join(od, "trash", stamp)
+    moved = 0
+    files = glob.glob(os.path.join(od, name + "-*")) + glob.glob(os.path.join(od, name + ".*")) + \
+        [os.path.join(cfg["bot_dir"], "run-%s.sh" % name)] + \
+        [p for p in glob.glob(os.path.join(_req_dir(cfg), "*-%s.json" % name)) +
+         glob.glob(os.path.join(_req_dir(cfg), "done", "*-%s.json" % name))]
+    for f in files:
+        # ORDER-1234x is another order: only "<name>-..." / "<name>." files and exact request names
+        if not os.path.isfile(f):
+            continue
+        os.makedirs(dest, exist_ok=True)
+        rel = os.path.relpath(f, cfg["bot_dir"]).replace(os.sep, "__")
+        os.replace(f, os.path.join(dest, rel))
+        moved += 1
+    for j in ("board.json", "archive.json"):
+        p = os.path.join(od, j)
+        if os.path.exists(p):
+            try:  # in place, under the same flock order-board.py takes on board.json (never a rename: a writer
+                # waiting on the old inode would write the order back)
+                import fcntl
+                with open(p, "r+") as lk:
+                    fcntl.flock(lk, fcntl.LOCK_EX)
+                    d = json.loads(lk.read() or "{}")
+                    if isinstance(d, dict) and d.pop(name, None) is not None:
+                        lk.seek(0)
+                        lk.truncate()
+                        lk.write(json.dumps(d, indent=1))
+            except Exception:
+                pass
+    arc = load_archived(cfg)
+    if arc.pop(name, None) is not None:
+        _save_archived(cfg, arc)
+    gone_tx = False
+    if tx and os.path.isfile(tx):
+        try:
+            os.remove(tx)
+            gone_tx = True
+        except OSError:
+            pass
+    _tx_cache.pop((cfg["bot_dir"], name), None)
+    _purge_trash(cfg)
+    msg = "deleted %s (%d file%s in orders/trash/%s for %d days%s)" % (
+        name, moved, "" if moved == 1 else "s", stamp, TRASH_DAYS, "; transcript deleted" if gone_tx else "")
+    return True, msg, {"trash": stamp}
 
 
 # ---------------------------------------------------------------------------
@@ -2114,12 +2323,22 @@ def resume(cfg, name, text=None, bypass=False):
         _resume_rate.pop(name, None)
         text = text or BYPASS_NOTE.format(own=_own())
     if name in tmux_live(cfg):
-        return False, name + " is already running"
+        if claude_alive(cfg, name) is not False:
+            return False, name + " is already running"
+        # 2026-12-10: the tmux session is there but Claude is not (it exited, e.g. "No, exit" on the bypass warning):
+        # the pane is only our run script's shell. Close it and restart.
+        _tmux(cfg, "kill-session", "-t", "=" + name)
+        for _ in range(20):
+            if name not in tmux_live(cfg):
+                break
+            time.sleep(0.25)
+        _resume_rate.pop(name, None)
     if time.time() - _resume_rate.get(name, 0) < 30:
         return False, "resume already requested, wait 30 s"
     info = resume_info(cfg, name)
     if not info:
-        return False, "no saved conversation found for " + name
+        # 2026-12-10: Claude never wrote a transcript (it exited before the first message): start the same order again
+        return restart_fresh(cfg, name, text)
     sid, cdir, cwd, path = info
     if not re.match(r"^[0-9a-f-]{36}$", sid) or not os.path.isdir(cdir) or not os.path.isdir(cwd):
         return False, "saved session record looks wrong"
@@ -2186,6 +2405,140 @@ def resume(cfg, name, text=None, bypass=False):
         threading.Thread(target=_deliver, daemon=True).start()
         return True, "restarted " + name + "; your message follows when it is ready"
     return True, "resumed " + name + " (same conversation)"
+
+
+CLAUDE_COMMS = ("claude", "node", "bwrap")
+
+
+def _proc_table():
+    """{pid: (ppid, comm, args)} of every process (ps works on Linux and macOS)."""
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm=,args="], capture_output=True, text=True,
+                             timeout=10).stdout
+    except Exception:
+        return {}
+    t = {}
+    for l in out.splitlines():
+        p = l.split(None, 3)
+        if len(p) >= 3 and p[0].isdigit() and p[1].isdigit():
+            t[int(p[0])] = (int(p[1]), os.path.basename(p[2]), p[3] if len(p) > 3 else "")
+    return t
+
+
+def claude_alive(cfg, name, grace=15, procs=None):
+    """2026-12-10: is Claude really running in tmux session <name>? True / False / None (unknown: no such session).
+    A tmux session alone says nothing: after Claude exits, our run scripts leave a plain shell in the pane. The pane's
+    command or any process below the pane's shell must be Claude (claude / node / bwrap). A session younger than
+    `grace` seconds counts as running (the script has not started Claude yet)."""
+    rc, out = _tmux(cfg, "list-panes", "-t", "=" + name + ":", "-F", "#{pane_pid}|#{pane_current_command}|#{session_created}")
+    if rc or not out.strip():
+        return None
+    for line in out.strip().splitlines():
+        pid, cmd, created = (line.split("|") + ["", "", ""])[:3]
+        if os.path.basename(cmd) in CLAUDE_COMMS:
+            return True
+        if created.isdigit() and time.time() - int(created) < grace:
+            return True
+        t = procs if procs is not None else _proc_table()
+        if not t:
+            return None
+        kids, todo = {}, [int(pid)] if pid.isdigit() else []
+        for p, (pp, _, _) in t.items():
+            kids.setdefault(pp, []).append(p)
+        seen = set()
+        while todo:
+            x = todo.pop()
+            if x in seen:
+                continue
+            seen.add(x)
+            pp, comm, args = t.get(x, (0, "", ""))
+            if comm in CLAUDE_COMMS or re.search(r"(^|/)claude(\s|$)", args):
+                return True
+            todo += kids.get(x, [])
+    return False
+
+
+START_AGAIN = "Started again (Claude had not saved anything yet)"
+
+
+def restart_fresh(cfg, name, text=None):
+    """2026-12-10: an order whose Claude never wrote a transcript (it exited at a start screen) cannot be resumed.
+    Start the SAME order again instead:
+      1. a dashboard order: re-queue its saved request (orders/requests/done/*-<name>.json) under the same name;
+      2. else (a Chat ask): rerun its start script run-<name>.sh in a new tmux session and hand it its task file
+         again (orders/<name>-HHMMSS.md, the file the bot gave it the first time).
+    The session must not be running (resume() closes a shell-only one first). Returns (ok, msg)."""
+    if not str(name).startswith("ORDER-") or not SAFE.match(name):
+        return False, "no saved conversation found for " + name
+    if name in tmux_live(cfg):
+        return False, name + " is already running"
+    od = os.path.join(cfg["bot_dir"], "orders")
+    rd = _req_dir(cfg)
+    reqs = []
+    for p in glob.glob(os.path.join(rd, "done", "*.json")):
+        try:
+            r = json.load(open(p))
+        except Exception:
+            continue
+        if (r.get("worker") or r.get("name")) == name:
+            reqs.append((os.path.getmtime(p), r))
+    for f in ("start.json", "resumed.json"):  # the strip starts from zero
+        try:
+            os.remove(os.path.join(od, name + "-" + f))
+        except OSError:
+            pass
+    _ui_seen.pop(name, None)
+    _tx_cache.pop((cfg["bot_dir"], name), None)
+    _resume_rate[name] = time.time()
+    if reqs:
+        r = dict(sorted(reqs, key=lambda x: x[0])[-1][1])
+        for k in ("result", "worker", "at"):
+            r.pop(k, None)
+        r.update(name=name, ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), again=True)
+        if text:
+            r["text"] = (str(r.get("text") or "") + "\n\n" + _own() + " (from the dashboard): " + text).strip()
+        os.makedirs(rd, exist_ok=True)
+        p = os.path.join(rd, "%s-%s.json" % (time.strftime("%Y%m%d%H%M%S"), name))
+        with open(p + ".tmp", "w") as f:
+            json.dump(r, f, indent=1)
+        os.replace(p + ".tmp", p)
+        board_reactivate(cfg, name, "started again from the dashboard (Claude had not saved anything yet)")
+        return True, START_AGAIN
+    script = os.path.join(cfg["bot_dir"], "run-%s.sh" % name)
+    tasks = sorted(f for f in glob.glob(os.path.join(od, name + "-*.md")) if re.search(r"-\d{6}\.md$", f))
+    if not os.path.exists(script) or not tasks:
+        return False, "nothing saved to start %s again from (no request, no task file)" % name
+    try:  # an owner bypass start: never stop at the one-time bypass warning again
+        sj = json.load(open(os.path.join(od, name + "-session.json")))
+        if sj.get("profile") == "owner" and "--dangerously-skip-permissions" in open(script).read():
+            _safety().accept_bypass(sj.get("config_dir"))
+    except Exception:
+        pass
+    rc, out = _tmux(cfg, "new-session", "-d", "-s", name, "-x", "200", "-y", "50", script)
+    if rc:
+        return False, "tmux: " + out.strip()[:200]
+    try:
+        with open(os.path.join(od, name + "-resumed.json"), "w") as f:
+            json.dump({"t": int(time.time()), "again": True}, f)
+    except OSError:
+        pass
+    board_reactivate(cfg, name, "started again from the dashboard (Claude had not saved anything yet)")
+    line = "Read %s now and follow it exactly (it is your task/message from chat-orders)." % tasks[0]
+    if text:
+        line += " Then: " + " ".join(str(text).split())[:600]
+    import threading
+
+    def _deliver():
+        t0 = time.time()
+        time.sleep(4)
+        while time.time() - t0 < 120:  # Claude's prompt box is up and no start screen waits
+            pane = _capture(cfg, name, 40)
+            if any(l.lstrip().startswith("\u276f") for l in stuck.strip(pane).splitlines()[-8:]) and not stuck.detect(pane):
+                break
+            time.sleep(2)
+        send_to_session(cfg, name, text=line)
+    threading.Thread(target=_deliver, daemon=True).start()
+    return True, START_AGAIN
 
 
 def _content_text(c):
@@ -3100,6 +3453,9 @@ def combine(primary, standby, meta):
     for k, v in (out.get("seen") or {}).items():
         sn[k] = max(v, sn.get(k, 0))
     out["seen"] = sn
+    ah = {(x.get("host"), x.get("name")) for x in out.get("archived") or []}
+    out["archived"] = (out.get("archived") or []) + [x for x in (standby or {}).get("archived") or []
+                                                      if (x.get("host"), x.get("name")) not in ah]
     out.update(meta)
     return out
 
@@ -3158,7 +3514,7 @@ def detail(cfg, kind, name):
         return {"error": "unknown kind"}
     live = tmux_live(cfg)
     if name in live:
-        rc, pane = _tmux(cfg, "capture-pane", "-p", "-J", "-t", "=" + name + ":", "-S", "-60")
+        rc, pane = _cap_plain(cfg, "-p", "-J", "-t", "=" + name + ":", "-S", "-60")
         pane = "\n".join(pane.rstrip("\n").splitlines()[-60:])
         sec.append(["tmux pane %s (last 60 lines, activity %ds ago)" % (name, int(time.time() - live[name])),
                     pane if rc == 0 else "(capture failed: %s)" % pane.strip()])

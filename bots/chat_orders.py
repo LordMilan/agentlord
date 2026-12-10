@@ -233,7 +233,9 @@ same owner, often on the same release, env or PR. You are {session}. Tool: pytho
 
 {snapshot}
 """
-BOARD_TOOL = os.path.join(bridge.DIR, "order-board.py")
+BOARD_TOOL = os.path.join(bridge.DIR, "order-board.py")  # repo-root entry point (symlink to core/order_board.py)
+if not os.path.exists(BOARD_TOOL):  # 2026-12-10: an install without the root link never put any order on the board
+    BOARD_TOOL = os.path.join(bridge.DIR, "core", "order_board.py")
 LESSON_TOOL = os.path.join(bridge.DIR, "core", "lessons.py")
 
 
@@ -383,7 +385,7 @@ def submit_long(name, text):
     bridge.submit(name, text)
     for _ in range(20):  # a 100-line paste can take >8 s to settle under proot
         time.sleep(3)
-        _, out = bridge.tmux("capture-pane", "-p", "-t", name)
+        _, out = bridge.capture("-p", "-t", name)
         box = [l for l in out.splitlines() if l.lstrip().startswith("❯")]
         if not box or "[Pasted text" not in box[-1]:
             return

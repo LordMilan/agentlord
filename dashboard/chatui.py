@@ -186,6 +186,25 @@ button.mic-btn.on{color:#fff;background:#d33!important;animation:micp 1.2s infin
 .stp-tip b{color:var(--text)}
 .stp-line.out,.stp-tip.out{opacity:0}
 @media (prefers-reduced-motion:reduce){.stp-line,.stp-tip{transition:none}}
+/* 2026-12-10 shared loader (ldrHtml): spinner + label + a rotating tip while a view fetches its data */
+.ldr{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:14px 12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel,transparent)}
+.ldr-h{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--accent)}
+.ldr-tip{font-size:12.5px;line-height:1.45;color:var(--muted);min-height:2.9em;transition:opacity .25s}
+.ldr-tip b{color:var(--text)}
+.ldr-tip.out{opacity:0}
+@media (prefers-reduced-motion:reduce){.ldr-tip{transition:none}}
+.pvc-again{margin-left:auto}
+.rc-more{margin-left:4px;border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;padding:2px 6px;border-radius:6px;cursor:pointer;opacity:.55}
+.rc:hover .rc-more,.rc-more:focus-visible{opacity:1}
+.rc{position:relative}
+.rc-pop{position:absolute;right:8px;top:36px;z-index:30;min-width:150px}
+.menu .danger,.btn.danger{color:#ef4444}
+.cl-arc>summary{cursor:pointer;list-style:none}
+.cl-arc .rc.arc{opacity:.8}
+.dlg-scrim{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.dlg{max-width:440px;width:100%;background:var(--bg,#111);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.dlg h3{margin:0 0 8px;font-size:16px}.dlg p{margin:0 0 10px;font-size:13px;line-height:1.5;color:var(--muted)}
+.dlg-b{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .pv-st .spin{width:9px;height:9px;border-width:1.5px;margin-right:4px;vertical-align:-1px}
 body.pane .stp{margin:6px auto 4px;padding:7px 9px;font-size:12.5px}
 /* 2026-12-10 stuck-screen card: Claude waits on an interactive screen in its terminal */
@@ -617,6 +636,19 @@ const STPF={line:0,tip:'',bag:[],n:0};
 function stpNextTip(){if(!STPF.bag.length){STPF.bag=STP_TIPS.slice();for(let i=STPF.bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[STPF.bag[i],STPF.bag[j]]=[STPF.bag[j],STPF.bag[i]];}}
   STPF.tip=STPF.bag.pop();}
 if(typeof STP_TIPS!=='undefined'&&STP_TIPS.length)stpNextTip();
+/* 2026-12-10 ONE shared loader for every view that fetches before it can show anything (chat open, person view,
+   multiview pane, Stats, Configure-with-Claude): ldrHtml(label) = spinner + label + a tip from dashboard/tips.py, the
+   tip rotates every ~6 s with the same fade as the start strip (none under prefers-reduced-motion). Function
+   declarations (hoisted) + try/catch around the tip list, so a caller that runs before this script part is safe. */
+function ldrTip(){try{if(!STPF.tip&&STP_TIPS.length)stpNextTip();return STPF.tip||'';}catch(e){return '';}}
+function ldrHtml(label){const t=ldrTip();
+  return '<div class="ldr" role="status" aria-live="polite"><div class="ldr-h"><span class="spin" aria-hidden="true"></span>'+esc(label||'Loading\u2026')+'</div>'+
+    (t?'<div class="ldr-tip"><b>Tip:</b> '+esc(t)+'</div>':'')+'</div>';}
+function ldrRotate(){const els=[...document.querySelectorAll('.ldr-tip')].filter(e=>e.offsetParent!==null); if(!els.length)return;
+  try{stpNextTip();}catch(e){return;}
+  const html='<b>Tip:</b> '+esc(STPF.tip), rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  els.forEach(el=>{if(rm){el.innerHTML=html;return;} el.classList.add('out');setTimeout(()=>{el.innerHTML=html;el.classList.remove('out');},250);});}
+setInterval(()=>{if(document.visibilityState==='visible')ldrRotate();},6000);
 function stpFunHtml(){return '<div class="stp-fun"><div class="stp-line" id="stpLine">'+esc(STP_LINES[STPF.line%STP_LINES.length])+'</div>'+
   '<div class="stp-tip" id="stpTip"><b>Tip:</b> '+esc(STPF.tip)+'</div></div>';}
 function stpSwap(id,html){const el=document.getElementById(id);if(!el)return;
@@ -644,12 +676,15 @@ function stpHtml(p){
     h+='<li class="'+x.state+'"><span class="ic">'+(ic[x.state]||'')+'</span><span>'+esc(x.label)+'</span><span class="sec"'+(run?' data-stps="'+x.secs+'"':'')+'>'+
       (x.state==='wait'?'':(x.secs+(run?a:0))+'s')+'</span>'+(x.detail&&x.state!=='done'?'<span class="det">'+esc(x.detail)+'</span>':'')+'</li>';});
   h+='</ol>';
-  if(p.fail)h+='<div class="stp-f"><b>'+esc(p.fail.title)+'</b>'+esc(p.fail.next||'')+'</div>';
+  if(p.fail)h+='<div class="stp-f"><b>'+esc(p.fail.title)+'</b>'+esc(p.fail.next||'')+
+    (p.fail.again&&CH.name?'<div><button type="button" class="btn sm" data-stp-again="1">Start again</button></div>':'')+'</div>';
   else if(p.stuck)h+='<div class="stp-n">Answer the card below and it goes on.</div>';
   else if((p.elapsed||0)+a>180)h+='<div class="stp-n">Taking longer than usual. It keeps going; this view refreshes every few seconds.</div>';
   if(!p.fail&&!p.stuck)h+=stpFunHtml();
   return h+'</div>';
 }
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-stp-again]');if(!b)return;
+  e.preventDefault();e.stopPropagation();startAgain(CH.name,CH.host||'',b);});
 /* tick the seconds once a second without re-rendering the chat; fast poll while starting */
 let STP_TICK=null;
 function stpTick(){
@@ -838,13 +873,16 @@ function chHeader(){
     if(ts.length&&(ts.length===1||(l0&&ts.every(w=>(w.label||'')===l0))))rn={list:ts.map(w=>({name:w.name,host:w.host||''})),cur:l0};}
   else if(canRename(CH.name))rn={list:[{name:CH.name,host:CH.host||''}],cur:chLabel()};
   if(rn)m.push('<button role="menuitem" data-m="rename">Rename\u2026</button>');
+  if(CH.mode!=='person'&&canRemove(CH.name)){m.push('<button role="menuitem" data-m="archive">Archive</button>');
+    m.push('<button role="menuitem" class="danger" data-m="delete">Delete\u2026</button>');}
   if(PANE){m.push('<button role="menuitem" data-m="info">Details</button>');m.push('<button role="menuitem" data-m="max">Maximize / restore pane</button>');}
   else m.push('<button role="menuitem" data-m="close">Close chat</button>');
   $('chpMenu').innerHTML=m.join('');
   $('chpMenu').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{$('chpMenu').hidden=true;const k=b.dataset.m;
     if(k==='clear')chClear(); else if(k==='esc')chKey('Escape'); else if(k==='close')chatClose(); else if(k==='info')$('chpInfo').hidden=!$('chpInfo').hidden;
     else if(k==='max'){try{parent.mvMaxToggle(PANE);}catch(e){}} else if(k==='rename')renameAsk(rn.list,rn.cur);
-    else if(k==='new'){CH.newWorker=true;chHeader();chIn.focus();}});
+    else if(k==='new'){CH.newWorker=true;chHeader();chIn.focus();}
+    else if(k==='archive')orderArchive(CH.name,CH.host||'',true); else if(k==='delete')orderDelete(CH.name,CH.host||'');});
   $('chpAsk').hidden=true;
   chTabs();
   $('chpWork').hidden=!t.busy||!!(CH.start&&CH.start.active&&CH.mode!=='person'); $('chpWorkT').textContent='Claude is working...';
@@ -1510,10 +1548,11 @@ function chRenderThreads(){
   const rk=c=>c.st.c==='needs'?0:1;
   cards.sort((a,b)=>(rk(a)-rk(b))||(b.last-a.last));
   const nW=cards.filter(c=>c.st.c==='needs').length;
-  let h='<div class="pvc-head"><span>'+cards.length+' conversation'+(cards.length===1?'':'s')+'</span>'+(nW?'<span class="pvc-hw">'+nW+' waiting for you</span>':'')+
+  let h=!cards.length?'':'<div class="pvc-head"><span>'+cards.length+' conversation'+(cards.length===1?'':'s')+'</span>'+(nW?'<span class="pvc-hw">'+nW+' waiting for you</span>':'')+
     '<span class="pvc-tip">Tap a conversation to open it</span></div>';
-  if(!cards.length)h+='<div class="chp-empty">No conversations.</div>';
+  if(!cards.length)h+=CH.loading||CH.srcs.some(s=>!s.loaded)?ldrHtml('Loading conversations\u2026'):'<div class="chp-empty">No conversations.</div>';
   cards.forEach(c=>{
+    if(pvNoStart(c)){h+=pvStartRow(c);return;}
     const {k,s,i,w,st}=c, o=s.order||{}, where=o.where||s.where||(w&&w.where)||'';
     const topic=s.title||shortTitle({ask:s.ask||o.ask,name:s.name,title:w&&w.title}), full=plain(s.ask||o.ask||(w&&w.ask)||'');
     const src=pvSrc(s.name,where,!!(o.has_thread||s.has_thread));
@@ -1530,6 +1569,7 @@ function chRenderThreads(){
     const ended=!s.live, canRestart=s.resumable||/^ORDER-/.test(s.name), rOpen=!!(THR.open[k]||THR.draft[k]);
     h+='<div class="pvc-acts">'+(/^ALARM-/.test(s.name)?'':'<button type="button" class="btn sm ghost pvc-rb" '+(c.older?'data-pv-load="'+esc(k)+'"':'data-thr-x="'+esc(k)+'"')+' aria-expanded="'+rOpen+'">↩ Reply</button>')+
       (canRename(s.name)?'<button type="button" class="btn sm ghost" data-pv-rn="'+esc(k)+'" title="Name this task: it then shows as its own chat">Rename</button>':'')+
+      (canRemove(s.name)?'<button type="button" class="btn sm ghost" data-pv-arc="'+esc(k)+'">Archive</button><button type="button" class="btn sm ghost danger" data-pv-del="'+esc(k)+'">Delete</button>':'')+
       '<span class="pvc-open">Open conversation ›</span></div>';
     // the quick-reply box: Claude (default) | Chat as owner -> <person>, only when the order has a Chat thread/DM
     const hasThr=!!(o.has_thread||s.has_thread), toChat=hasThr&&THR.tgt[k]==='chat';
@@ -1553,6 +1593,9 @@ function chRenderThreads(){
     if(THR.open[k]){const t=body.querySelector('[data-thr-in="'+CSS.escape(k)+'"]');if(t)t.focus();}});
   body.querySelectorAll('[data-pv-load]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.pvLoad, ix=(CH.older||[]).findIndex(o=>thrKey(o)===k);
     if(ix<0)return; CH.srcs.push(CH.older.splice(ix,1)[0]); THR.open[k]=1; THR.force=1; CH.loading=false; chPollPerson(true).then(()=>{const t=body.querySelector('[data-thr-in="'+CSS.escape(k)+'"]');if(t)t.focus();});});
+  body.querySelectorAll('[data-pv-arc]').forEach(b=>b.onclick=e=>{e.stopPropagation();const c=byK(b.dataset.pvArc);if(c)orderArchive(c.s.name,c.s.host||'',true,b);});
+  body.querySelectorAll('[data-pv-del]').forEach(b=>b.onclick=e=>{e.stopPropagation();const c=byK(b.dataset.pvDel);if(c)orderDelete(c.s.name,c.s.host||'');});
+  body.querySelectorAll('[data-pv-again]').forEach(b=>b.onclick=e=>{e.stopPropagation();const c=byK(b.dataset.pvAgain);if(c)startAgain(c.s.name,c.s.host||'',b);});
   body.querySelectorAll('[data-pv-rn]').forEach(b=>b.onclick=e=>{e.stopPropagation();const c=byK(b.dataset.pvRn);if(c)renameAsk([{name:c.s.name,host:c.s.host||''}],(c.w&&c.w.label)||'');});
   body.querySelectorAll('[data-pv-open]').forEach(sec=>{
     const open=()=>{const c=byK(sec.dataset.pvOpen);if(!c)return;chMarkSeen();chatOpen(c.s.name,c.s.host||'',{back:{person:CH.person}});};
@@ -1572,6 +1615,75 @@ function chRenderThreads(){
   body.querySelectorAll('[data-thr-send]').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.thrSend;
     thrSend(i,body.querySelector('[data-thr-in][data-i="'+i+'"]'));});
   pvWire(body,first,focusK);
+}
+/* 2026-12-10: an order that never got going (Claude exited before it wrote anything: no transcript) or is still
+   starting is ONE row: its request text + the state (the start strip's short line, or "Could not start" with a
+   Start again button). pvNoStart() decides; it is pure on the card data (dashboard/tests/test_nostart.py). */
+function pvNoStart(c){const s=c.s||{}, w=c.w||{};
+  if(/^(ALARM|TEAMS)-/.test(s.name||''))return false;
+  if(w.nostart||w.status==='starting'||(w.startp&&!s.live))return true;
+  return !!(s.loaded&&!s.live&&!s.resumable&&!(s.items||[]).length&&!(s.chat||[]).length);}
+function pvStartRow(c){const s=c.s, w=c.w||{}, starting=w.status==='starting'&&!/^Start failed/.test(w.startp||'');
+  const ask=plain(s.ask||(s.order||{}).ask||w.ask||'')||s.name, k=c.k;
+  return '<section class="thr pvc '+(starting?'work':'end')+'" data-thr="'+esc(k)+'" data-pv-open="'+esc(k)+'" role="button" tabindex="0" aria-label="Open: '+esc(ask.slice(0,80))+'">'+
+    '<div class="pvc-top"><span class="pvc-sd '+(starting?'work':'end')+'" aria-hidden="true"></span><div class="pvc-t">'+esc(ask.slice(0,160))+'</div><span class="pvc-tm">'+esc(rowTime(c.last))+'</span></div>'+
+    '<div class="pvc-meta"><span class="pill-st '+(starting?'work':'end')+'">'+(starting?'Starting':'Could not start')+'</span>'+
+    '<span class="pvc-n">'+esc(starting?(w.startp||'starting a worker\u2026'):(w.startp||'Claude had not saved anything yet'))+'</span>'+
+    '<span class="pvc-id">'+esc(s.name)+'</span>'+(starting?'':'<button type="button" class="btn sm pvc-again" data-pv-again="'+esc(k)+'">Start again</button>')+
+    (canRemove(s.name)?'<button type="button" class="btn sm ghost" data-pv-arc="'+esc(k)+'">Archive</button><button type="button" class="btn sm ghost danger" data-pv-del="'+esc(k)+'">Delete</button>':'')+'</div></section>';}
+/* 2026-12-10 Archive / Delete (server: activity.archive_order / delete_order; forwarded to the host that owns it).
+   Only ORDER chats; never the owner's main sessions. */
+let ARC_OPEN=false;
+function canRemove(n){return /^ORDER-/.test(n||'')&&!/^(GLOBAL\d*|LAPTOP|KEEPER|MAIN)$/.test(n||'');}
+function rowMenu(btn,name,host){
+  document.querySelectorAll('.rc-pop').forEach(x=>x.remove());
+  const m=document.createElement('div'); m.className='menu rc-pop'; m.setAttribute('role','menu');
+  m.innerHTML='<button role="menuitem" data-a="arc">Archive</button><button role="menuitem" class="danger" data-a="del">Delete\u2026</button>';
+  btn.closest('.rc').appendChild(m);
+  m.onclick=e=>{e.stopPropagation();const a=e.target.closest('[data-a]');if(!a)return;m.remove();
+    if(a.dataset.a==='arc')orderArchive(name,host,true);else orderDelete(name,host);};
+  setTimeout(()=>document.addEventListener('click',()=>m.remove(),{once:true}),0);
+}
+function afterRemove(name,host){
+  if(lastAct){lastAct.workers=(lastAct.workers||[]).filter(w=>!(w.name===name&&(w.host||'')===(host||'')));lastAct.needs=(lastAct.needs||[]).filter(n=>n!==name);}
+  if(CH.mode==='person'){CH.srcs=CH.srcs.filter(x=>!(x.name===name&&(x.host||'')===(host||'')));CH.older=(CH.older||[]).filter(x=>!(x.name===name&&(x.host||'')===(host||'')));THR.force=1;try{chRender();}catch(e){}}
+  else if(CH.name===name&&(CH.host||'')===(host||''))chatClose();
+  try{renderList(lastAct);}catch(e){} setTimeout(()=>{try{loadActivity();}catch(e){}},800);
+}
+async function orderArchive(name,host,on,btn){
+  if(btn)btn.disabled=true;
+  let j; try{j=await actPost({action:'order_archive',name,host,on});}catch(e){j={ok:false,msg:''+e};}
+  toast(j.msg||(j.ok?(on?'Archived':'Restored'):'failed'));
+  if(j.ok){if(on)afterRemove(name,host);else setTimeout(()=>{try{loadActivity();}catch(e){}},300);} else if(btn)btn.disabled=false;
+}
+function delDialog(name){
+  return new Promise(res=>{const d=document.createElement('div'); d.className='dlg-scrim';
+    d.innerHTML='<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT"><h3 id="dlgT">Delete '+esc(name)+'?</h3>'+
+      '<p>This closes its session and removes it from the dashboard; the Claude transcript stays on disk unless you tick \u201calso delete the transcript\u201d. '+
+      'Its order files go to orders/trash/ and can be restored for 7 days.</p>'+
+      '<label class="row small"><input type="checkbox" id="dlgTx"> also delete the transcript</label>'+
+      '<div class="dlg-b"><button class="btn sm ghost" data-r="0">Cancel</button><button class="btn sm danger" data-r="1">Delete</button></div></div>';
+    document.body.appendChild(d);
+    const done=v=>{const tx=!!(d.querySelector('#dlgTx')||{}).checked;d.remove();res(v?{tx}:null);};
+    d.onclick=e=>{if(e.target===d)done(false);const b=e.target.closest('[data-r]');if(b)done(b.dataset.r==='1');};
+    d.onkeydown=e=>{if(e.key==='Escape')done(false);};
+    setTimeout(()=>{const b=d.querySelector('[data-r="0"]');if(b)b.focus();},20);});
+}
+async function orderDelete(name,host){
+  const c=await delDialog(name); if(!c)return;
+  let j; try{j=await actPost({action:'order_delete',name,host,transcript:c.tx});}catch(e){j={ok:false,msg:''+e};}
+  if(!j.ok&&j.confirm==='working'){
+    if(!confirm(name+' is working right now. Stop it and delete it anyway?'))return;
+    try{j=await actPost({action:'order_delete',name,host,transcript:c.tx,force:true});}catch(e){j={ok:false,msg:''+e};}}
+  toast(j.msg||(j.ok?'Deleted':'failed'));
+  if(j.ok)afterRemove(name,host);
+}
+async function startAgain(name,host,btn){
+  if(btn){btn.disabled=true;btn.textContent='Starting\u2026';}
+  let j; try{j=await actPost({action:'session_resume',name,host,again:true});}catch(e){j={ok:false,msg:''+e};}
+  toast(j.msg||(j.ok?'Started again':'failed'));
+  if(j.ok){STP_SEEN[name+'@'+(host||'')]=Date.now(); setTimeout(()=>{try{loadActivity();}catch(e){}},1500); chatOpen(name,host||'',{starting:true});}
+  else if(btn){btn.disabled=false;btn.textContent='Start again';}
 }
 // person view: newest first, so it opens at the TOP (not the bottom like a chat); no "New messages" jump button
 function pvWire(body,first,focusK){
@@ -1857,7 +1969,8 @@ function rowHtml(r){
     '<div class="rc-bot"><span class="rc-pv">'+r.preview+'</span>'+(r.cls==='work'?'<span class="pill-st work">Working</span>':r.cls==='needs'?'<span class="pill-st needs">'+esc(r.word)+'</span>':'')+
     (r.cls==='needs'&&r.clr&&r.clr.length?'<button class="rc-clr btn sm warn" data-nclear="'+esc(r.key)+'" title="Remove from Waiting for you" aria-label="Clear: remove from Waiting for you">Clear \u2713</button>':'')+
     (r.resume?'<button class="rc-act" data-resume="'+esc(r.name)+'" data-host="'+esc(r.host||'')+'">Resume</button>':'')+
-    (r.unread?'<span class="rc-cnt">'+r.unread+'</span>':'')+'</div></div></div>';
+    (r.unread?'<span class="rc-cnt">'+r.unread+'</span>':'')+
+    (!r.person&&canRemove(r.name)?'<button class="rc-more" data-rmore="'+esc(r.key)+'" aria-label="More for this chat" title="Archive / Delete" aria-haspopup="menu">\u22ef</button>':'')+'</div></div></div>';
 }
 const ROWS={};
 let STL_T=null; const STL_SEEN={};
@@ -1906,6 +2019,11 @@ function renderList(d){
   if(pin.length)h+='<div class="cl-div needs">Waiting for you</div>'+pin.map(rowHtml).join('');
   if(rest.length)h+=(pin.length?'<div class="cl-div">Chats</div>':'')+rest.map(rowHtml).join('');
   if(srows.length)h+='<div class="cl-div">Sessions</div>'+srows.map(rowHtml).join('');
+  const arc=(d.archived||[]).filter(w=>!q||((w.ask||'')+' '+w.name+' '+personOf(w)).toLowerCase().includes(q));
+  if(arc.length)h+='<details class="cl-arc"'+(ARC_OPEN?' open':'')+'><summary class="cl-div">Archived ('+arc.length+')</summary>'+
+    arc.slice().sort((a,b)=>(b.archived_at||0)-(a.archived_at||0)).map(w=>'<div class="rc arc"><div class="rc-m"><div class="rc-top"><span class="rc-name">'+esc(personOf(w))+'</span>'+
+      '<span class="rc-sub">'+esc(shortTitle(w))+'</span><span class="rc-time">'+rowTime(lastMsg(w).t)+'</span></div><div class="rc-bot"><span class="rc-pv">'+esc(w.name)+'</span>'+
+      '<button class="btn sm ghost" data-unarc="'+esc(w.name)+'" data-host="'+esc(w.host||'')+'">Unarchive</button></div></div></div>').join('')+'</details>';
   if(!h)h='<div class="cl-empty">'+(clFilter==='needs'?'<b>Nothing is waiting for you.</b><br>All caught up.':q?'No chats match.':'No chats yet.')+'</div>';
   $('clist').innerHTML=h;
   $('clNote').innerHTML=remoteNote(d);
@@ -1915,6 +2033,10 @@ function renderList(d){
 }
 function markSel(){if(lastAct&&$('clist'))renderList(lastAct);}
 $('clist').addEventListener('click',e=>{
+  const ua=e.target.closest('[data-unarc]');
+  if(ua){e.stopPropagation();orderArchive(ua.dataset.unarc,ua.dataset.host||'',false,ua);return;}
+  const rm=e.target.closest('[data-rmore]');
+  if(rm){e.stopPropagation();const r=ROWS[rm.dataset.rmore];if(r)rowMenu(rm,r.name,r.host||'');return;}
   const nc=e.target.closest('[data-nclear]');
   if(nc){e.stopPropagation();const r=ROWS[nc.dataset.nclear];if(r){needsClearLocal(r.clr);toast('Removed from Waiting for you');}return;}
   const rb=e.target.closest('[data-resume]');
@@ -1922,6 +2044,7 @@ $('clist').addEventListener('click',e=>{
   const el=e.target.closest('.rc'); if(!el)return; const r=ROWS[el.dataset.k]; if(!r)return;
   if(r.person)chatOpenPerson(r.person); else chatOpen(r.name,r.host||'');
 });
+$('clist').addEventListener('toggle',e=>{if(e.target.classList&&e.target.classList.contains('cl-arc'))ARC_OPEN=e.target.open;},true);
 $('clist').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('rc')){e.preventDefault();e.target.click();}});
 async function resumeRow(name,host,btn){
   btn.disabled=true; btn.textContent='Resuming...';
@@ -1960,7 +2083,8 @@ function chatOpenPerson(p,o){
   // 2026-12-08: bot items (Teams login, alarms) are not a person with tasks: open the newest one directly
   if(p.ws.length&&p.ws.every(w=>w.kind==='alarm')){const w=p.ws.slice().sort((a,b)=>(rank(a)-rank(b))||((b.t||0)-(a.t||0)))[0];
     chatOpen(w.name,w.host||'');return;}
-  const all=p.ws.filter(w=>w.status!=='starting').slice().sort((a,b)=>(rank(a)-rank(b))||(lastMsg(b).t-lastMsg(a).t));
+  // 2026-12-10: orders that are starting (or never got going: no transcript) are cards too, never "0 conversations"
+  const all=p.ws.slice().sort((a,b)=>(rank(a)-rank(b))||(lastMsg(b).t-lastMsg(a).t));
   // 2026-12-07: a teammate always opens the person view (threads + Tasks), even with one order
   // 2026-12-04 speed: only live orders and those of the last 48 h load at first; the rest behind "Load older"
   const cut=Date.now()/1000-48*3600;
@@ -1972,7 +2096,7 @@ function chatOpenPerson(p,o){
   CH.older=all.filter(w=>!recent.includes(w)).map(mk);
 }
 function chSkeleton(){
-  $('chpBody').innerHTML='<div class="skel">'+[62,40,75,52,30].map((w,i)=>'<div class="sk'+(i%2?' me':'')+'"><i style="width:'+w+'%"></i></div>').join('')+'</div>';
+  $('chpBody').innerHTML=ldrHtml(CH.mode==='person'?'Loading conversations\u2026':'Loading the chat\u2026')+'<div class="skel">'+[62,40,75,52,30].map((w,i)=>'<div class="sk'+(i%2?' me':'')+'"><i style="width:'+w+'%"></i></div>').join('')+'</div>';
 }
 function pItems(list,withAfter){
   return list.map(s=>s.name+'@'+(s.host||'')+':'+(withAfter?afterId(s.items):'')).join(',');

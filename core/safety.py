@@ -254,6 +254,17 @@ def wrap(name, cwd, config_dir, prof=None):
     return a + ["--unshare-pid", "--die-with-parent", "--"]
 
 
+def accept_bypass(config_dir):
+    """2026-12-10: the owner chose bypass for their own profile: pre-accept Claude Code's one-time "Bypass Permissions
+    mode" warning in that config dir (core/claude_trust.py ensure_bypass_accepted). Never called for teammate or
+    remote profiles. Returns (ok, msg), never raises."""
+    try:
+        import claude_trust
+        return claude_trust.ensure_bypass_accepted(config_dir)
+    except Exception as e:
+        return False, str(e)
+
+
 def launch_line(name, cwd, config_dir, extra=(), pre=(), claude=None, prof=None, reply=False):
     """The shell command line that starts Claude for the profile (used in the run-*.sh / resume scripts).
     Example (teammate default): `<claude> [pre] --permission-mode default [extra]`."""
@@ -263,6 +274,8 @@ def launch_line(name, cwd, config_dir, extra=(), pre=(), claude=None, prof=None,
         claude_trust.ensure_trusted(cwd, config_dir)
     except Exception:
         pass
+    if name == "owner" and p["permission"] == "bypass":
+        accept_bypass(config_dir)  # 2026-12-10: never exit at the one-time bypass warning (owner's choice only)
     w = wrap(name, cwd, config_dir, p)
     if w and not bwrap_path():
         return "echo %s; false" % shlex.quote("Sandbox is on for profile %s but bubblewrap (bwrap) is not installed "
@@ -380,6 +393,15 @@ def validate(name, p):
     return _clean_profile(q, name), None
 
 
+def owner_config_dirs():
+    """The Claude config dirs the owner's workers use (config.claude_dirs(), else the default ~/.claude)."""
+    try:
+        ds = [d for d in config.claude_dirs() if d]
+    except Exception:
+        ds = []
+    return ds or [os.path.join(HOME, ".claude")]
+
+
 def save(body):
     """body: {"profile": name, "data": {...}} or {"profiles": {name: {...}}}; {"profile": name, "reset": 1} = defaults.
     Returns (ok, msg)."""
@@ -397,6 +419,9 @@ def save(body):
             return False, "%s: %s" % (n, err)
         clean[n] = c
     config.save_local("safety", {"profiles": clean})
+    if (clean.get("owner") or {}).get("permission") == "bypass":
+        for d in owner_config_dirs():
+            accept_bypass(d)
     return True, "saved " + "; ".join(summary(n, c) for n, c in clean.items())
 
 
