@@ -98,6 +98,27 @@ class NotesChat(unittest.TestCase):
         self.assertEqual(a["key"], tm.OWNER_KEY)
         self.assertTrue(a["session"].endswith("notes"))
 
+    def test_failed_post_keeps_the_ask_open(self):
+        """A reply that could not be posted (network down) must not be dropped by the .done in the same round."""
+        st = {"asks": {"t1": {"conv": NOTES, "who": "@owner", "session": "CLIENT-notes", "t": 9e12, "text": "q"}}}
+        files = "\n@@t1-1.md\nanswer\n@@t1.done\n"
+        fail = [True]
+
+        def teams(*a, **k):
+            if fail[0]:
+                raise RuntimeError("fetch failed")
+        rm = []
+        with mock.patch.object(tm, "ws", lambda c, t=0: (rm.append(c), (0, files))[1]), \
+                mock.patch.object(tm, "teams", teams), mock.patch.object(tm, "jsave", lambda *a: None), \
+                mock.patch.object(tm, "jload", lambda p, d: d):
+            tm.collect(st)
+            self.assertIn("t1", st["asks"])
+            self.assertFalse([c for c in rm if "rm -f" in c])
+            fail[0] = False
+            tm.collect(st)
+        self.assertNotIn("t1", st["asks"])
+        self.assertEqual(st["done"]["t1"]["sent"], 1)
+
     def test_unknown_sender_still_refused(self):
         with mock.patch.object(tm.access, "denied", lambda *a: None):
             self.assertTrue(tm.deliver({}, "x", "stranger", None, [msg(1, "hi", me=False)]))

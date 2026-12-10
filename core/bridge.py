@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import socket
 
 import config  # config/env.secret + config/*.json
@@ -203,10 +204,42 @@ def live_sessions():
     return out.splitlines() if rc == 0 else []
 
 
+def owner_cwd(cwd):
+    """Where an owner session starts. Claude never remembers "trust this folder" for the home folder itself ("Yes
+    lasts for this session only"), so a bot-started session in ~ hangs on that dialog with nobody at the keyboard.
+    A session configured for ~ (the default MAIN) therefore starts in the default project folder from the "Your
+    projects" round (config/workdirs.json default) when there is one."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    if os.path.realpath(os.path.expanduser(cwd)) != home:
+        return cwd
+    try:
+        import workdirs
+        r = workdirs.resolve(workspace="me")
+        if r.get("cwd") and os.path.isdir(r["cwd"]) and os.path.realpath(r["cwd"]) != home:
+            return r["cwd"]
+    except Exception:
+        pass
+    return cwd
+
+
+def _own_session(sid_file, cwd, cdir):
+    """The id this owner session ran under last time, when its transcript still exists (else None: start fresh)."""
+    try:
+        sid = open(sid_file).read().strip()
+    except OSError:
+        return None
+    if not re.fullmatch(r"[0-9a-f-]{36}", sid):
+        return None
+    import workdirs
+    base = os.path.expanduser(cdir) if cdir else os.path.join(HOME, ".claude")
+    return sid if os.path.exists(os.path.join(base, "projects", workdirs.encode(cwd), sid + ".jsonl")) else None
+
+
 def start_session(state, alias, suffix=""):
     """Start (or reuse) the tmux session for an alias and make it active; returns an error or None.
     A suffix makes an extra, separate session (e.g. clg + "api" -> GLOBAL-api) that starts fresh."""
     name, acct, cwd = SESSIONS[alias]
+    cwd = owner_cwd(cwd)
     if suffix:
         name = f"{name}-{suffix}"
     ensure_tmux_server()
@@ -222,17 +255,23 @@ def start_session(state, alias, suffix=""):
         if not ok:  # never start a Claude that would sit at the sign-in screen
             return why + " (or send /login here)"
         cl = f"{HOME}/.local/bin/claude"
-        fresh = safety.launch_line("owner", cwd, cdir, claude=cl, reply=True)
+        # Resume THIS session's own conversation after a restart/reboot, by id. Never `--continue`: that takes the
+        # folder's most recent conversation, which can be a teammate's worker started in the same project folder
+        # (fresh install, 2026-12-10: MAIN picked up the Teams worker's chat and its rules).
+        sid_file = os.path.join(DIR, "run", f"{name}.sid")
+        new_sid = str(uuid.uuid4())
+        fresh = safety.launch_line("owner", cwd, cdir, pre=["--session-id", new_sid], claude=cl, reply=True)
+        keep = f"echo {new_sid} > {shlex.quote(sid_file)}\n{fresh}\n"
+        old = _own_session(sid_file, cwd, cdir) if not suffix else None
         with open(script, "w") as f:
             f.write("#!/bin/bash -l\n"
                     f"cd {cwd}\n"
                     f"{_cl.env_line(cdir)}\n"
                     f". {shlex.quote(os.path.join(DIR, 'scripts', 'claude-env.sh'))}\n"
                     f"export AGENT_PROFILE=owner AGENT_SESSION={name}\n"
-                    # --continue resumes this folder's last conversation after a restart/reboot;
                     # extra named sessions start fresh so they don't take over the main one's chat
-                    + (f"{fresh}\n" if suffix else
-                       safety.launch_line("owner", cwd, cdir, pre=["--continue"], claude=cl, reply=True) + f" || {fresh}\n")
+                    + (safety.launch_line("owner", cwd, cdir, pre=["--resume", old], claude=cl, reply=True)
+                       + " || {\n" + keep + "}\n" if old else keep)
                     + 
                     'echo "Claude exited ($?). Send /new to restart."\n'
                     "exec bash -l\n")

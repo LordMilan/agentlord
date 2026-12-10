@@ -196,6 +196,54 @@ class NotNeededBotsNeverStart(Copy):
         self.assertIn("teams-requests", out)
 
 
+class OwnerSessionNeverInHome(unittest.TestCase):
+    """Claude never keeps "trust this folder" for the home folder, so a bot-started owner session there hangs."""
+    def test_home_goes_to_default_project(self):
+        sys.path.insert(0, os.path.join(ROOT, "core"))
+        import bridge
+        import workdirs
+        home = tempfile.mkdtemp(prefix="owner-home-")
+        proj = os.path.join(home, "projects", "demo")
+        os.makedirs(proj)
+        try:
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                with mock.patch.object(workdirs, "resolve", lambda **k: {"cwd": proj}):
+                    self.assertEqual(bridge.owner_cwd("~"), proj)
+                    self.assertEqual(bridge.owner_cwd(home), proj)
+                    other = os.path.join(home, "other")
+                    self.assertEqual(bridge.owner_cwd(other), other)  # an explicit folder is kept
+                with mock.patch.object(workdirs, "resolve", lambda **k: {"cwd": home}):
+                    self.assertEqual(bridge.owner_cwd("~"), "~")  # nothing better: unchanged
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
+
+class OwnerSessionResumesItsOwnChat(unittest.TestCase):
+    """--continue took the folder's latest chat (a teammate worker's); the owner session resumes its own id."""
+    def test_own_session_needs_its_transcript(self):
+        sys.path.insert(0, os.path.join(ROOT, "core"))
+        import bridge
+        import workdirs
+        t = tempfile.mkdtemp(prefix="own-sid-")
+        try:
+            cdir, cwd = os.path.join(t, "cfg"), os.path.join(t, "proj")
+            sid = "0f8e7d6c-5b4a-4c3d-9e8f-abcdefabcdef"
+            f = os.path.join(t, "MAIN.sid")
+            self.assertIsNone(bridge._own_session(f, cwd, cdir))  # no sid file
+            with open(f, "w") as fh:
+                fh.write(sid + "\n")
+            self.assertIsNone(bridge._own_session(f, cwd, cdir))  # no transcript
+            tx = os.path.join(cdir, "projects", workdirs.encode(cwd))
+            os.makedirs(tx)
+            open(os.path.join(tx, sid + ".jsonl"), "w").close()
+            self.assertEqual(bridge._own_session(f, cwd, cdir), sid)
+            with open(f, "w") as fh:
+                fh.write("../../etc/passwd")
+            self.assertIsNone(bridge._own_session(f, cwd, cdir))
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+
 class PrivacyScope(unittest.TestCase):
     def test_ignored_files_do_not_count(self):
         t = tempfile.mkdtemp(prefix="privacy-scope-")

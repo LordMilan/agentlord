@@ -85,21 +85,26 @@ case "$CMD" in
     else rm -f "$F.resume"; U=$(cat /proc/sys/kernel/random/uuid); echo "$U" > "$F"; A=(--session-id "$U"); fi
     RULES=$(sed "s/{OWNER}/$(printf '%s' "$OWNER" | sed 's/[\/&]/\\&/g')/g" "$(pick teams-rules.md)")
     if [ "$PERM" = bypass ]; then P=(--dangerously-skip-permissions); else P=(--permission-mode "$PERM"); fi
-    # nobody is at this keyboard: pre-accept "Do you trust this folder?" for THIS folder only (2026-12-10)
-    TJ="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"; TJ="${TJ:-$HOME/.claude.json}"
-    python3 - "$TJ" "$PWD" <<'PY' 2>/dev/null || true
-import json, os, sys, tempfile
-f, d = sys.argv[1], sys.argv[2]
-j = json.load(open(f)) if os.path.exists(f) else {}
-p = j.setdefault("projects", {}).setdefault(d, {})
-if not p.get("hasTrustDialogAccepted"):
-    p["hasTrustDialogAccepted"] = True
-    fd, t = tempfile.mkstemp(dir=os.path.dirname(f) or "."); os.write(fd, json.dumps(j, indent=2).encode()); os.close(fd)
-    os.replace(t, f)
-PY
     # the reply folder, absolute: writing reply files there must never need a permission prompt (nobody is at this
     # keyboard; a "~/..." path in a shell command made Claude ask, 2026-12-10), so allow Write/Edit there only
     OUTD=$(cd "$D/teams-out" && pwd)
+    # nobody is at this keyboard: pre-accept "Do you trust this folder?" for THIS folder and the reply folder only.
+    # The reply folder is passed with --add-dir, and Claude asks "Adding a new directory ... trust it?" for an
+    # untrusted one at start (fresh install, 2026-12-10)
+    TJ="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"; TJ="${TJ:-$HOME/.claude.json}"
+    python3 - "$TJ" "$PWD" "$OUTD" <<'PY' 2>/dev/null || true
+import json, os, sys, tempfile
+f = sys.argv[1]
+j = json.load(open(f)) if os.path.exists(f) else {}
+changed = False
+for d in sys.argv[2:]:
+    p = j.setdefault("projects", {}).setdefault(d, {})
+    if not p.get("hasTrustDialogAccepted"):
+        p["hasTrustDialogAccepted"] = changed = True
+if changed:
+    fd, t = tempfile.mkstemp(dir=os.path.dirname(f) or "."); os.write(fd, json.dumps(j, indent=2).encode()); os.close(fd)
+    os.replace(t, f)
+PY
     RULES="$RULES
 
 Reply files (the .md / .need / .done / .lesson / .schedule files named in each message) go in $OUTD. Create them

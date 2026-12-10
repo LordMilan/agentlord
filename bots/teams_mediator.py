@@ -452,6 +452,7 @@ def collect(st):
     for ask_id, a in list(asks.items()):
         replies = sorted((n for n in files if n.startswith(ask_id + "-") and n.endswith(".md")),
                          key=lambda n: int(re.sub(r"\D", "", n.split("-")[-1]) or 0))
+        unsent = False
         for n in replies:
             body = files[n]
             if body and a.get("sim"):
@@ -465,6 +466,7 @@ def collect(st):
                     log("posted", n, "to", a["who"])
                 except Exception as e:
                     log("post failed", n, str(e)[:200])
+                    unsent = True  # keep the file and the ask open: the next round posts it again
                     continue
             ws("rm -f %s/%s" % (OUT, n), 60)
         if ask_id + ".need" in files and ask_id not in needs:
@@ -490,7 +492,9 @@ def collect(st):
                 except Exception as e:
                     log("lesson rejected", ask_id, str(e)[:100])
             ws("rm -f %s/%s.lesson" % (OUT, ask_id), 60)
-        if ask_id + ".done" in files:
+        if ask_id + ".done" in files and unsent:
+            log("done deferred", ask_id, "(a reply is not posted yet)")
+        elif ask_id + ".done" in files:
             ws("rm -f %s/%s.done" % (OUT, ask_id), 60)
             needs.pop(ask_id, None)
             done_ask(st, ask_id, asks.pop(ask_id), "done")
