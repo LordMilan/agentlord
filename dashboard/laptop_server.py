@@ -326,7 +326,11 @@ def lease_status():
         chat = {"active": m.group(1), "seq": int(m.group(2)),
                 "beat_age_s": int(m.group(3)) + int(now - _lease["at"]), "read_ago_s": int(now - _lease["at"])}
     confirmed = c.get("confirmed", 0)
-    if chat is None and not conf.get("message") and confirmed:
+    import lease
+    single = lease.single(conf)
+    if chat is None and single:  # one computer, no phone: no lease needed, every bot runs here
+        chat = {"active": "laptop", "seq": 0, "beat_age_s": 0, "read_ago_s": 0, "local": True, "single": True}
+    elif chat is None and not conf.get("message") and confirmed:
         # single machine without a Chat lease message: the local heartbeat (bot-host cache) is the beat
         chat = {"active": c.get("active") or "laptop", "seq": c.get("seq") or 0,
                 "beat_age_s": int(now - confirmed), "read_ago_s": 0, "local": True}
@@ -336,7 +340,8 @@ def lease_status():
         "releasing": c.get("releasing_until", 0) > now,
         "failover_s": conf.get("failover_s", 600), "pins": conf.get("pins") or {},
         "auto_take_weekdays": conf.get("auto_take_weekdays", True),
-        "chat": chat, "status_text": _lease["text"],
+        "chat": chat, "single": single,
+        "status_text": "single machine: no lease needed, every bot runs here" if single else _lease["text"],
         "job": {"what": _job["what"], "running": bool(_job["what"]) and not _job["done"],
                 "age_s": int(now - _job["started"]) if _job["started"] else None,
                 "rc": _job["rc"], "out": _job["out"][-600:]},

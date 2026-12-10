@@ -274,3 +274,22 @@ def sessions():
     except Exception:
         d = {}
     return d or {"MAIN": {"cwd": "~", "account": "1", "workspace": "me"}}
+
+
+CLAUDE_KEYS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
+
+
+def load_claude_env():
+    """A Claude login kept in config/env.secret (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or
+    ANTHROPIC_API_KEY) goes into this process's environment, so the login check (core/claude_login.py) and every
+    child process see it. A value already set wins. Workers in tmux get it from scripts/claude-env.sh."""
+    try:
+        e = env()
+    except Exception:
+        return
+    for k in CLAUDE_KEYS:
+        if e.get(k) and not os.environ.get(k):
+            os.environ[k] = e[k]
+
+
+load_claude_env()

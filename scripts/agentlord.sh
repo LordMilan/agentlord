@@ -1,0 +1,78 @@
+#!/bin/bash
+# Start / stop AgentLord without systemd (macOS, WSL without systemd, a container, a quick try):
+#   scripts/agentlord.sh start     dashboard + the bots of every connector that is on in config/connections.json
+#   scripts/agentlord.sh stop      stops what this script started (pid files in run/pids/)
+#   scripts/agentlord.sh status    what runs, with the log of each in run/<name>.out
+#   scripts/agentlord.sh restart
+# Env: DASH_PORT (dashboard port, default 8899). A Claude token in config/env.secret (CLAUDE_CODE_OAUTH_TOKEN) is
+# loaded by the bots themselves (core/config.py) and by every worker (scripts/claude-env.sh); it is never printed.
+# With systemd --user units installed (deploy/laptop/systemd), use systemctl instead: this script refuses to start
+# a second copy next to them.
+set -u
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+cd "$ROOT" || exit 1
+P="$ROOT/run/pids"; mkdir -p "$P"
+
+wanted() {  # name script, one per line: the dashboard + the bots of the connectors that are on
+  echo "dashboard dashboard/laptop_server.py"
+  python3 - <<'PY'
+import sys
+sys.path.insert(0, "core")
+import conns
+on = {k for k, v in conns.all().items() if v.get("enabled")}
+if "gchat" in on:
+    print("gchat-bridge bots/gchat_bridge.py")
+    print("chat-orders bots/chat_orders.py")
+if "teams" in on:
+    print("teams-requests bots/teams_mediator.py")
+    print("teams-keeper bots/teams_keeper.py")
+if "telegram" in on:
+    print("telegram bots/telegram_bridge.py")
+print("scheduler bots/scheduler.py")
+PY
+}
+
+alive() {  # pid file -> running and really that script (never trust a stale pid)
+  local pid
+  pid=$(cat "$P/$1.pid" 2>/dev/null) || return 1
+  [ -n "$pid" ] && ps -p "$pid" -o args= 2>/dev/null | grep -qF "$2"
+}
+
+start() {
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet bot-dashboard 2>/dev/null; then
+    echo "AgentLord runs as systemd --user services here: use systemctl --user (status|restart) bot-*"; exit 1
+  fi
+  tmux has-session -t KEEPER 2>/dev/null || tmux new-session -d -s KEEPER "sleep infinity"  # keeps the tmux server up
+  wanted | while read -r name script; do
+    [ -f "$script" ] || continue
+    if alive "$name" "$script"; then echo "  $name: already running"; continue; fi
+    nohup python3 "$script" >>"run/$name.out" 2>&1 </dev/null &
+    echo $! >"$P/$name.pid"
+    echo "  $name: started (log run/$name.out)"
+  done
+  echo "Dashboard: http://localhost:${DASH_PORT:-8899}"
+}
+
+stop() {
+  for f in "$P"/*.pid; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f" .pid); pid=$(cat "$f")
+    script=$(wanted | awk -v n="$name" '$1==n{print $2}')
+    if [ -n "$script" ] && alive "$name" "$script"; then kill "$pid" && echo "  $name: stopped"; fi
+    rm -f "$f"
+  done
+}
+
+status() {
+  wanted | while read -r name script; do
+    if alive "$name" "$script"; then echo "  $name: running (pid $(cat "$P/$name.pid"))"; else echo "  $name: stopped"; fi
+  done
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; sleep 1; start ;;
+  status) status ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

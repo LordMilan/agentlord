@@ -161,6 +161,7 @@ def _owner_id():
 # connections
 # ---------------------------------------------------------------------------------------------------------------
 def google_chat(co, ppl):
+    CRED = _cred_file()  # read each time: the installer may set people.json owner.credentials after the dashboard started
     c = {"id": "gchat", "name": "Google Chat", "kind": "chat", "connected": False,
          "account": os.path.basename(CRED)[:-5] if CRED.endswith(".json") else None, "how": "Google API (OAuth credentials)"}
     st = None
@@ -389,7 +390,7 @@ def _access(wid, w, co, host, accs, orgs, static, gh):
         "aws": [] if remote else orgs, "aws_static_profiles": 0 if remote else static,
         "github": [] if remote else gh,
         "gcloud": "" if remote else gcloud_account(),
-        "chat": ("Posts and reads Google Chat as %s (any space you are in)" % os.path.basename(CRED)[:-5])
+        "chat": ("Posts and reads Google Chat as %s (any space you are in)" % os.path.basename(_cred_file())[:-5])
         if w.get("connection") == "gchat" else "Does not post in Google Chat",
         "telegram": "Messages you on Telegram",
         "fast_path": "", "conflicts": [],

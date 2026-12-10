@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Fail if personal or organisation-specific data is in the repo (run in CI and before every push).
 
-Usage: python3 scripts/privacy_scan.py [path]   -> exit 1 and a list of hits when anything matches.
+Usage: python3 scripts/privacy_scan.py [--all] [path]   -> exit 1 and a list of hits when anything matches.
+In a git checkout only files git would commit are scanned (tracked + untracked that are not ignored), so your own
+gitignored config (config/*.json, config/local/, run/, logs) never counts. --all scans every file in the folder.
 The only allowed personal string is the author credit "LordMilan" (README, NOTICE, LICENSE, About/footer).
 """
 import os
 import re
+import subprocess
 import sys
 
-ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), ".."))
+ARGS = [a for a in sys.argv[1:] if a != "--all"]
+ALL = "--all" in sys.argv[1:]
+ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), ".."))
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 SELF = os.path.abspath(__file__)
 
@@ -34,25 +39,44 @@ if WORDS:
 ALLOW = re.compile(r"LordMilan|lordmilan", re.I)
 
 
+def git_files():
+    """Files git would commit under ROOT, or None when ROOT is not in a git checkout (then everything is scanned)."""
+    try:
+        r = subprocess.run(["git", "-C", ROOT, "ls-files", "-z", "-co", "--exclude-standard"], capture_output=True,
+                           timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode:
+        return None
+    return {os.path.join(ROOT, x) for x in r.stdout.decode("utf-8", "replace").split("\0") if x}
+
+
+def files():
+    keep = None if ALL else git_files()
+    for d, dirs, fs in os.walk(ROOT):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        for f in fs:
+            p = os.path.join(d, f)
+            if keep is None or p in keep:
+                yield d, f, p
+
+
 def main():
     hits = 0
-    for d, dirs, files in os.walk(ROOT):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
-        for f in files:
-            p = os.path.join(d, f)
-            if p == SELF or p == _LOCAL or f.endswith((".png", ".jpg", ".ico", ".woff2")):
-                continue
-            try:
-                text = open(p, encoding="utf-8").read()
-            except Exception:
-                continue
-            for i, line in enumerate(text.splitlines(), 1):
-                clean = ALLOW.sub("", line)
-                for kind, rx in PATTERNS:
-                    m = rx.search(clean)
-                    if m:
-                        hits += 1
-                        print("%s:%d: %s: %r" % (os.path.relpath(p, ROOT), i, kind, m.group(0)))
+    for d, f, p in files():
+        if p == SELF or p == _LOCAL or f.endswith((".png", ".jpg", ".ico", ".woff2")):
+            continue
+        try:
+            text = open(p, encoding="utf-8").read()
+        except Exception:
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            clean = ALLOW.sub("", line)
+            for kind, rx in PATTERNS:
+                m = rx.search(clean)
+                if m:
+                    hits += 1
+                    print("%s:%d: %s: %r" % (os.path.relpath(p, ROOT), i, kind, m.group(0)))
     print("privacy scan: %d hit(s)" % hits)
     return 1 if hits else 0
 

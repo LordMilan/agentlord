@@ -23,6 +23,8 @@ D=${AGENT_DIR:-$HOME/agentlord-remote}
 SELF=$(readlink -f "$0")
 SRC=$(dirname "$SELF")
 # rules/settings/guard: the copy in $AGENT_DIR wins, else the one next to this script (local executor = repo copy)
+# local executor: a Claude token kept in the repo's config/env.secret (no such file on a remote host: nothing happens)
+[ -f "$SRC/../../scripts/claude-env.sh" ] && . "$SRC/../../scripts/claude-env.sh"
 pick() { if [ -f "$D/$1" ]; then echo "$D/$1"; else echo "$SRC/$1"; fi; }
 SESS=""
 if [ "${1:-}" = "-s" ]; then SESS=${2:-}; shift 2; fi

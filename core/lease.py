@@ -138,6 +138,15 @@ def not_needed(service):
         return False
 
 
+def single(c=None):
+    """One computer and no phone: no lease message in config/bot-host.json and no enabled peer. Then there is
+    nobody to hand over to, so every bot simply runs here (no `bot-host init`, no heartbeat in a Chat space)."""
+    c = c or conf()
+    peers = c.get("peers") or {}
+    return not c.get("message") and not any(isinstance(p, dict) and p.get("enabled", True) is not False
+                                            for p in peers.values())
+
+
 def is_active(service=None):
     if not_needed(service):
         return False
@@ -145,6 +154,8 @@ def is_active(service=None):
     pin = (c.get("pins") or {}).get(service or "")
     if pin:  # e.g. {"teams-requests": "phone"}: that service always runs there, whatever the lease says
         return pin == HOST
+    if single(c):
+        return True
     k = cache()
     if k.get("active") != HOST:
         return False

@@ -55,6 +55,11 @@ You are installing AgentLord for the person in front of you. Work in this reposi
   `config/<name>.json`, secrets to `config/env.secret` (mode 600). Never edit tracked files, never commit, never print
   a secret back, never ask them to paste a password. For tokens, tell them where to paste it themselves (a file path or
   the dashboard field) or read it from a file path they give you.
+- **One plain command per Bash call.** You already run in this folder: no `cd`, no `$VARIABLES`, no `$(...)`, no
+  heredocs, no `;` / `&&` chains, no inline `python3 -c` scripts. Claude Code stops and asks the person about every
+  one of those. Use `python3 scripts/setup.py <step>` for the config files and lookups below, and the Write tool for
+  any other config file. This folder's `.claude/settings.json` already allows these helper commands, so they run
+  without a prompt. Do not look into other folders or other installs on this computer.
 - **Explain each step in one or two plain sentences**, then do it. After each part, verify it (commands below) and
   say what worked.
 - **Ask before** installing system packages (`sudo apt ...`), creating systemd units, or anything that touches files
@@ -64,14 +69,22 @@ You are installing AgentLord for the person in front of you. Work in this reposi
 
 ### Round 0: check the machine (no questions)
 
-Check and report: OS (Linux / WSL / macOS), Python 3.10+, tmux, `claude --version`, git.
+Run `python3 scripts/setup.py check` and report it: OS, Python 3.10+, tmux, claude, git, optional tools, whether
+systemd --user is there, whether the dashboard port is free (another port: set `DASH_PORT`, e.g. 8975) and whether
+each Claude config folder is logged in.
 
 **Which Claude config folder is in use, and is it logged in?** Workers run as background processes that do not
 inherit your terminal's environment, so the folder must be written down (a worker started with the wrong folder has
 no login). Find the folder THIS Claude session uses: `echo $CLAUDE_CONFIG_DIR` (empty = Claude's default
 `~/.claude`). Confirm it has a login with `claude auth status` (with `CLAUDE_CONFIG_DIR=<folder>` in front when it is
 not the default; `"loggedIn": true`, spends no tokens). On macOS the login lives in the Keychain, so trust this
-command rather than looking for a credentials file. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
+command rather than looking for a credentials file.
+
+**Token login** (`claude setup-token`, or an API key): the person pastes it into `config/env.secret` as
+`CLAUDE_CODE_OAUTH_TOKEN=...` (or `ANTHROPIC_API_KEY=...`) themselves, then `chmod 600 config/env.secret`. The
+bots, the dashboard and every worker load it from there (`core/config.py`, `scripts/claude-env.sh`), so nothing
+else is needed: no `tmux set-environment`, no launcher script. `claude auth status` says "not logged in" in that case
+and your own Bash tool never sees the variable; `python3 scripts/setup.py check` is the check that counts. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
 notifications), systemd --user (Linux/WSL) for running as services. Install whatever is missing (ask once before sudo; user-level installs otherwise) and re-check.
 
 ### Round 1: about you
@@ -80,11 +93,9 @@ notifications), systemd --user (Linux/WSL) for running as services. Install what
 2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0).
 3. What should the dashboard be called? (default "AgentLord"; also the installed app name).
 
-Write `config/owner.json` (with `claude_config_dirs` set to that folder, e.g. `["~/.claude"]`, never left empty when
-the folder is not the default) and `config/brand.json`. Then prove a worker would be logged in: run
-`python3 core/claude_login.py` (must say "logged in" for every folder) and ONE short throwaway call with exactly
-that folder, e.g. `CLAUDE_CONFIG_DIR=<folder> claude -p "reply OK"` (leave `CLAUDE_CONFIG_DIR` out for the default
-`~/.claude`); it must print OK. If it does not, have the person log in (`claude`, then `/login`) and repeat before
+Write them with `python3 scripts/setup.py owner "<name>" --tz <Area/City> --claude-dir <folder>` (always give the
+folder when it is not the default `~/.claude`) and `python3 scripts/setup.py brand "<title>"`. Then prove a worker
+would be logged in: `python3 core/claude_login.py` must say "logged in" for every folder. If it does not, have the person log in (`claude`, then `/login`) and repeat before
 going on.
 
 Folder trust: Claude asks "Do you trust the files in this folder?" the first time it runs somewhere, and a worker
@@ -122,10 +133,15 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    download the JSON. Explain that a Workspace admin may have to allow it.
 2. Ask for the **path** of the downloaded JSON (do not ask them to paste it). Store the path in `config/people.json`
    (`owner.credentials`), run the sign-in flow (`python3 scripts/gchat-reauth.py`), confirm the token file exists.
-3. Which spaces and which people's DMs should become tasks? List their spaces with the API and let them pick
-   (multiSelect). Teammates go into `config/people.json`.
-4. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
-   `config/connections.json`.
+   Already signed in (a token file from an earlier setup)? `python3 scripts/setup.py gchat-cred <path>` copies it into
+   `config/local/` (mode 600) and points `people.json` at it.
+3. **Their own notes space** (a space with only them in it; `cc <task>` there reaches their own Claude session, and
+   the answer comes back in the thread): `python3 scripts/setup.py gchat-notes --create "Claude notes"`, or
+   `--space spaces/...` for an existing one. This also records their Chat user id.
+4. Which spaces and which people's DMs should become tasks? `python3 scripts/setup.py gchat-spaces` lists them; let
+   them pick (multiSelect). Teammates go into `config/people.json`. None is fine (notes space only).
+5. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
+   `python3 scripts/setup.py conn gchat on --alias WORK --poll 20`.
 
 ### Round 3b: Microsoft Teams
 
@@ -154,8 +170,8 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    run `claude` and `/login`. Copy `deploy/workspace/*` into the remote dir (default `~/agentlord-remote`) and finish
    with one `ssh ... '<dir>/remote-agent.sh login'` (must print `LOGIN`). Settings > Connections > Remote machine >
    Test connection reports the same.
-4. Which people / group chats should become tasks? (list recent chats with msteams, multiSelect), alias (e.g. CLIENT),
-   check interval (default 60 s). Only these people reach a worker; in a group chat everyone else is ignored, so
+4. Which people / group chats should become tasks? (`python3 scripts/setup.py teams-chats` lists them, multiSelect),
+   alias and check interval: `python3 scripts/setup.py conn teams on --alias CLIENT --poll 60`. Only these people reach a worker; in a group chat everyone else is ignored, so
    give each person their Teams email (and the exact display name) in `workspaces.client.people`.
 5. **Their own notes chat** (the Teams chat with themselves, id `48:notes`): offer it as a way to give Claude their
    OWN tasks from Teams. Set `"notes_chat": "48:notes"` under `connections.teams` in `config/connections.json`. Only
@@ -165,8 +181,10 @@ They can undo it any time with the Enable button on the card (Settings > Connect
 ### Round 3c: Telegram
 
 Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into** `config/env.secret` as
-`TELEGRAM_BOT_TOKEN=` themselves (or give a file path you copy it from). Generate a pair code, store it as
-`TELEGRAM_PAIR_CODE`, and tell them to send that code to their bot once; confirm the chat id got stored.
+`TELEGRAM_BOT_TOKEN=` themselves (or give a file path you copy it from). Run
+`python3 scripts/setup.py telegram-pair` (stores a pair code) and tell them to send that code to their bot once;
+`python3 scripts/setup.py secrets` then shows `TELEGRAM_CHAT_ID set`. You never read `config/env.secret` itself
+(this folder's settings block it); `setup.py secrets` lists its key names only.
 
 ### Round 4: workspaces, rules and safety
 
@@ -179,6 +197,8 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    - Sandbox teammates' workers (bubblewrap, Linux only): which folders they may write, read, and which are hidden.
    - Hard limits: commands that are always blocked (offer sensible defaults like `rm -rf /`, `terraform destroy`,
      `DROP TABLE`, deleting cloud resources).
+   - Save the choice with `python3 scripts/setup.py safety --teammate default --limits suggested` (modes: default,
+     acceptEdits, plan, bypass; `--owner` for their own tasks). Extra limits or folders: Settings > Safety.
 4. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
    (`read-only` = look things up and answer, `changes` = non-prod changes (default), `full` = may also ask for
    production work) and optional extra rules in plain words (e.g. "only the demo-api repo"). Write them as `level`
@@ -190,6 +210,8 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 - **Push notifications** to the browser/phone app (generate VAPID keys with `python3 core/webpush.py gen` into
   `config/env.secret`; `pip install --user cryptography` if missing).
 - **Run as services** (systemd --user units from `deploy/laptop/systemd/`, paths adjusted to this folder; ask first).
+  No systemd (macOS, WSL without systemd, a container): `scripts/agentlord.sh start` runs the dashboard and the bots of
+  the connectors that are on (`stop`, `status`, `restart`; logs in `run/<name>.out`).
 - **Install the dashboard as an app** (explain: open http://localhost:8899 in Chrome/Edge, install icon).
 - **Daily summary schedule** (example schedule).
 - **Phone as backup host** (optional module, Android + Termux: point them to the phone guide; it is set up separately).
@@ -197,12 +219,15 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 
 ### Round 6: start and verify
 
-1. Start the dashboard (`python3 dashboard/laptop_server.py`, or the services) and open http://localhost:8899.
+1. Start everything: the services, or `scripts/agentlord.sh start` (dashboard + bots), and open http://localhost:8899
+   (or the `DASH_PORT` you chose). On one computer without a phone nothing else is needed: there is no lease to set up
+   (`bot-host init` is only for the phone module).
 2. Check `/api/status` and Settings > Connections: every chosen connector shows Connected; Remote machine "Test
    connection" passes.
 3. Send one test ask through each connector and show the worker appearing under Chats: from a teammate ("hello"),
    or from themselves with `cc what is 2+2?` in the Google Chat notes space / the Teams notes chat (the answer comes
    back in the same place).
-4. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits) and
-   `git status` (no tracked file changed).
+4. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits; it
+   only looks at files git would commit, so their own gitignored config never counts) and `git status` (no tracked
+   file changed).
 5. Summary table: connector, alias, where tasks run, safety mode, what is not set up and where to add it later.
