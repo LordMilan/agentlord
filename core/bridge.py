@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import socket
 
 import config  # config/env.secret + config/*.json
@@ -221,6 +222,19 @@ def owner_cwd(cwd):
     return cwd
 
 
+def _own_session(sid_file, cwd, cdir):
+    """The id this owner session ran under last time, when its transcript still exists (else None: start fresh)."""
+    try:
+        sid = open(sid_file).read().strip()
+    except OSError:
+        return None
+    if not re.fullmatch(r"[0-9a-f-]{36}", sid):
+        return None
+    import workdirs
+    base = os.path.expanduser(cdir) if cdir else os.path.join(HOME, ".claude")
+    return sid if os.path.exists(os.path.join(base, "projects", workdirs.encode(cwd), sid + ".jsonl")) else None
+
+
 def start_session(state, alias, suffix=""):
     """Start (or reuse) the tmux session for an alias and make it active; returns an error or None.
     A suffix makes an extra, separate session (e.g. clg + "api" -> GLOBAL-api) that starts fresh."""
@@ -241,17 +255,23 @@ def start_session(state, alias, suffix=""):
         if not ok:  # never start a Claude that would sit at the sign-in screen
             return why + " (or send /login here)"
         cl = f"{HOME}/.local/bin/claude"
-        fresh = safety.launch_line("owner", cwd, cdir, claude=cl, reply=True)
+        # Resume THIS session's own conversation after a restart/reboot, by id. Never `--continue`: that takes the
+        # folder's most recent conversation, which can be a teammate's worker started in the same project folder
+        # (fresh install, 2026-12-10: MAIN picked up the Teams worker's chat and its rules).
+        sid_file = os.path.join(DIR, "run", f"{name}.sid")
+        new_sid = str(uuid.uuid4())
+        fresh = safety.launch_line("owner", cwd, cdir, pre=["--session-id", new_sid], claude=cl, reply=True)
+        keep = f"echo {new_sid} > {shlex.quote(sid_file)}\n{fresh}\n"
+        old = _own_session(sid_file, cwd, cdir) if not suffix else None
         with open(script, "w") as f:
             f.write("#!/bin/bash -l\n"
                     f"cd {cwd}\n"
                     f"{_cl.env_line(cdir)}\n"
                     f". {shlex.quote(os.path.join(DIR, 'scripts', 'claude-env.sh'))}\n"
                     f"export AGENT_PROFILE=owner AGENT_SESSION={name}\n"
-                    # --continue resumes this folder's last conversation after a restart/reboot;
                     # extra named sessions start fresh so they don't take over the main one's chat
-                    + (f"{fresh}\n" if suffix else
-                       safety.launch_line("owner", cwd, cdir, pre=["--continue"], claude=cl, reply=True) + f" || {fresh}\n")
+                    + (safety.launch_line("owner", cwd, cdir, pre=["--resume", old], claude=cl, reply=True)
+                       + " || {\n" + keep + "}\n" if old else keep)
                     + 
                     'echo "Claude exited ($?). Send /new to restart."\n'
                     "exec bash -l\n")
