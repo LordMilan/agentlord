@@ -135,11 +135,23 @@ def tg(text):
 
 
 def teams(*args, timeout=90):
-    r = subprocess.run([MSTEAMS, *args, "--json"], capture_output=True, text=True, timeout=timeout)
-    try:
-        return json.loads(r.stdout)
-    except Exception:
-        raise RuntimeError((r.stdout + r.stderr)[-300:])
+    """One msteams CLI call -> its JSON. msteams answers some failures with exit 0 and {"success": false, ...}
+    (seen 2026-12-10: a read returned no messages, so a new ask looked like "nothing new"): that is an error here
+    too, retried once after 3 s, then raised so the caller logs it and keeps its cursor."""
+    err = ""
+    for attempt in range(2):
+        r = subprocess.run([MSTEAMS, *args, "--json"], capture_output=True, text=True, timeout=timeout)
+        try:
+            d = json.loads(r.stdout)
+        except Exception:
+            err = (r.stdout + r.stderr)[-300:]
+        else:
+            if not (isinstance(d, dict) and d.get("success") is False):
+                return d
+            err = str(d.get("error") or d.get("message") or d)[:300]
+        if attempt == 0:
+            time.sleep(3)
+    raise RuntimeError(err)
 
 
 def run(cmd, timeout=60):

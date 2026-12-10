@@ -19,6 +19,21 @@ def msg(i, text, me=True):
     return {"id": str(i), "content": text, "isFromMe": me, "sender": {"displayName": "Alex Owner" if me else "Kim"}}
 
 
+class TeamsCall(unittest.TestCase):
+    def test_success_false_is_an_error(self):
+        outs = iter(['{"success": false, "error": "UNKNOWN"}', '{"success": false, "error": "UNKNOWN"}'])
+        run = lambda *a, **k: mock.Mock(stdout=next(outs), stderr="")  # noqa: E731
+        with mock.patch.object(tm.subprocess, "run", run), mock.patch.object(tm.time, "sleep", lambda s: None):
+            with self.assertRaises(RuntimeError):
+                tm.teams("thread", "--conversationId", NOTES)
+
+    def test_retry_then_ok(self):
+        outs = iter(['{"success": false}', '{"success": true, "messages": []}'])
+        run = lambda *a, **k: mock.Mock(stdout=next(outs), stderr="")  # noqa: E731
+        with mock.patch.object(tm.subprocess, "run", run), mock.patch.object(tm.time, "sleep", lambda s: None):
+            self.assertEqual(tm.teams("thread")["messages"], [])
+
+
 class NotesChat(unittest.TestCase):
     def setUp(self):
         self._p = [mock.patch.object(tm, "NOTES", NOTES), mock.patch.object(tm, "PEOPLE", {}),
