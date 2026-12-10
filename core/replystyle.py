@@ -24,14 +24,35 @@ DEFAULTS = {
 - When something is needed, ask ONE clear question that ends with "?".
 - Reply in the same thread as the ask.
 - Already done or merged? Say so instead of asking again.
-- English, unless {owner}'s rules say otherwise.""",
+- English, unless {owner}'s rules say otherwise.
+- Edit your own earlier message instead of posting a correction, when you can.
+- Links go on their own line as bare URLs.
+- Short answers to simple questions: 1-3 lines, no titles.
+
+Status format for results (Chat *bold* titles, a blank line between sections; the title states the outcome, not
+the activity):
+  ✅ *Done: <what is now true, in plain words>*
+
+  *What changed*
+  - <thing>: <old> -> <new> (one line each)
+
+  *Checked*
+  - ✅ <only checks that add something beyond the title>
+
+  *What's left*
+  - <what is not done yet and why> (or "Nothing")
+On hold: ⏸️ *<thing> is on hold*, then what did and did not happen, then *What's left* with who or what it waits
+for. A problem or blocker: one line with what and why, plus who should look.""",
     "teams": """Teams reply style:
 - Write as {owner} in first person ("I", "we"), never "{owner} did X"; 1-3 short lines per point.
 - Teams markdown is fine: **bold**, lists, links. No tables wider than 3 columns.
 - Mention people only when needed.
 - No "how I checked" details unless asked; when something is needed, ask ONE clear question that ends with "?".
 - Already done? Say so instead of asking again.
-- English, unless {owner}'s rules say otherwise.""",
+- English, unless {owner}'s rules say otherwise.
+- Short answers to simple questions: 1-3 lines, no titles. For results use the same status format as Google Chat
+  with **bold** titles: ✅ **Done: <outcome>**, **What changed**, **Checked**, **What's left** (or ⏸️ **<thing> is
+  on hold**; a blocker = one line what and why + who should look). Links on their own line.""",
 }
 LABEL = {"gchat": "Google Chat reply style", "teams": "Teams reply style"}
 

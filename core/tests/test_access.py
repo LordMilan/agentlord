@@ -314,6 +314,8 @@ class ReplyStyle(unittest.TestCase):
         self.assertIn("Google Chat reply style", p)
         self.assertIn("never put \"~\" before a number".lower(), p.lower())
         self.assertIn("Bare URLs", p)
+        self.assertIn("*What changed*", p)
+        self.assertIn("*What's left*", p)
         self.assertNotIn("Teams reply style", p)
         self.assertNotIn("{owner}", p)
 
@@ -326,6 +328,7 @@ class ReplyStyle(unittest.TestCase):
         p = p if isinstance(p, str) else "\n".join(p)
         self.assertIn("Teams reply style", p)
         self.assertIn("No tables wider than 3 columns", p)
+        self.assertIn("**What's left**", p)
         self.assertNotIn("Google Chat reply style", p)
 
     def test_own_file_wins(self):
