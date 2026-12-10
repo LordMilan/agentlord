@@ -20,7 +20,7 @@ ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width
 HTML = r"""
 <section class="mvw" id="mv" aria-label="Multiview">
   <header class="mv-bar">
-    <h1 class="mv-t">multiview</h1><span class="mv-n" id="mvN"></span>
+    <span class="mv-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="1.5" y="2" width="5.6" height="5.6" rx="1"/><rect x="8.9" y="2" width="5.6" height="5.6" rx="1"/><rect x="1.5" y="9.4" width="5.6" height="5.6" rx="1"/><rect x="8.9" y="9.4" width="5.6" height="5.6" rx="1"/></svg></span><h1 class="mv-t">Multiview</h1><span class="mv-n" id="mvN"></span>
     <div class="mv-tabs" id="mvTabs" role="tablist" aria-label="Panes"></div>
     <span class="sp"></span>
     <div class="mv-lay" id="mvLay" role="radiogroup" aria-label="Layout">
@@ -61,6 +61,16 @@ body.mvx .cl,body.mvx .cvp,body.mvx .chp{visibility:hidden!important}  /* kept l
 .mv-t{margin:0;font:700 12px/1 var(--mono);letter-spacing:.02em;color:var(--text)}
 .mv-t::before{content:"> ";color:var(--accent)}
 .mv-n{font:500 10.5px/1 var(--mono);color:var(--faint)}
+/* 2026-12-10: the page header must read as THE header, clearly apart from the pane headers below it */
+.mv-bar{height:44px;padding:0 10px 0 12px;gap:8px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 16%,var(--surface)),color-mix(in srgb,var(--accent) 7%,var(--surface)));
+  border-bottom:2px solid color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:0 2px 10px rgba(0,0,0,.25);position:relative;z-index:2}
+.mv-ico{display:inline-flex;width:22px;height:22px;border-radius:6px;align-items:center;justify-content:center;background:var(--accent);flex:none}
+.mv-ico svg{width:13px;height:13px;fill:#fff}
+.mv-t{font:700 14px/1 var(--sans,inherit);letter-spacing:.01em}
+.mv-t::before{content:none}
+.mv-n{font:600 11px/1 var(--mono);color:var(--text);padding:3px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.mv-bar .mv-bb{height:28px}
+.mv-grid{padding-top:6px}
 .mv-bb{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;min-width:24px;padding:0 8px;border:1px solid var(--border);border-radius:5px;background:none;
   color:var(--muted);font:600 11px/1 var(--mono);cursor:pointer}
 .mv-bb:hover:not(:disabled),.mv-bb:focus-visible{color:var(--accent);border-color:var(--accent);outline:none}
@@ -110,7 +120,7 @@ body.mvx.mvwide .mvw{left:0}
 #mvBtn2 svg{width:19px;height:19px}
 @media (max-width:759px){
   .mvw{left:0}
-  .mv-bar{padding:0 6px;gap:6px;height:40px}
+  .mv-bar{padding:0 8px;gap:6px;height:46px}
   .mv-t,.mv-n,.mv-lay,#mvWide{display:none}
   .mv-bb{height:30px;padding:0 10px}
   .mv-tabs{display:flex;gap:6px;overflow-x:auto;min-width:0;flex:1;scrollbar-width:none}
@@ -325,7 +335,7 @@ function mvRender(){
   mvLay();
   $('mvLay').querySelectorAll('[data-l]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.l===MV.layout)));
   $('mvWide').setAttribute('aria-pressed',String(MV.wide)); document.body.classList.toggle('mvwide',MV.wide);
-  $('mvN').textContent=n+'/'+mvMax();
+  $('mvN').textContent=n+' of '+mvMax()+' panes';
   $('mvAddBtn').disabled=n>=mvMax();
   $('mvTabs').innerHTML=MV.panes.map(p=>'<button class="mv-tab'+(p.id===MV.active?' on':'')+'" role="tab" aria-selected="'+(p.id===MV.active)+'" data-id="'+esc(p.id)+'"><span>'+esc(p.label||p.name)+
     '</span><i data-x="'+esc(p.id)+'" role="button" aria-label="Close pane">&times;</i></button>').join('');

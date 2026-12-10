@@ -50,6 +50,7 @@ import threading
 
 import ui  # dashboard/ui.py: the shared page (2026-12-04)
 import groups  # Settings > Connections / Groups, read only (2026-12-05)
+import stats  # dashboard/stats.py: autonomy stats
 import activity  # dashboard/activity.py: Activity panel shared with the laptop dashboard (2026-12-02)
 import order_sync  # noqa: E402  core/order_sync.py: sync counters + on-demand fetch (2026-12-07)
 import perms  # noqa: E402  core/perms.py: teammate permission switches per org (2026-12-07)
@@ -1085,6 +1086,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(workdirs.view())
             return
 
+        if path == "/api/stats":  # autonomy stats of this host + the other computer's synced copy (dashboard/stats.py)
+            if not ok:
+                self._deny()
+                return
+            try:
+                self._json(stats.cached(act_cfg(), force=bool(qs.get("force"))))
+            except Exception as e:
+                self._json({"error": str(e)}, 500)
+            return
         if path == "/api/safety":  # worker safety profiles (core/safety.py)
             if not ok:
                 self._deny()

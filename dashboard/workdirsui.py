@@ -1,18 +1,12 @@
 """Settings > Projects: where workers start (the workdir map, core/workdirs.py, config/workdirs.json).
 
 Shows who -> folder -> Claude config folder with badges (has CLAUDE.md / memory / N past sessions), the config
-folders and their login state, and a highlighted "Change it with Claude" box (prompt in dashboard/claudecfg.py).
+folders and their login state, and the page's "Configure with Claude" box (dashboard/claudecfg.py PAGES["workdirs"]).
 Manual edit is minimal on purpose: Remove a route. Data: GET /api/workdirs; action workdir_remove {index}.
 """
 
 HTML = r"""
       <p class="desc">Where each worker starts. In your real project folder, with the Claude config folder you normally use, a worker gets that project's <b>CLAUDE.md</b>, its <b>memory</b> and its <b>earlier sessions</b> (resume / continue work there). Only new workers use a change; running ones keep their folder. This computer only.</p>
-      <div class="panel wd-ai ask-claude">
-        <div class="vhead"><h2>Change it with Claude</h2></div>
-        <p class="desc">Say which folder whose tasks should start in. Claude lists your repos and Claude folders, asks what is unclear and saves the map.</p>
-        <textarea id="wdAiText" rows="3" maxlength="4000" placeholder="e.g. Sam's asks should start in ~/code/billing-svc with my ~/.claude-work login; anything that mentions invoices too. Everything else in ~/code/acme-api."></textarea>
-        <div class="row" style="gap:6px;margin-top:8px"><button class="btn primary sm" id="wdAiGo">Change it with Claude</button><span class="small">opens as a chat; nothing changes until Claude saves it</span></div>
-      </div>
       <div id="wdList"><div class="cdesc">loading...</div></div>
 """
 
@@ -51,12 +45,6 @@ async function workdirsLoad(){
   $('wdList').innerHTML=h;
 }
 document.addEventListener('click',async e=>{
-  const g=e.target.closest('#wdAiGo');
-  if(g){const t=($('wdAiText').value||'').trim();if(!t){toast('Describe what you want first');$('wdAiText').focus();return;}
-    g.disabled=true;
-    try{const j=await post({action:'worker_request',label:'Projects setup',text:claudeCfgPrompt('workdirs',t)});
-      if(j.ok&&j.name){toast('Started');$('wdAiText').value='';chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
-    catch(x){toast(''+x);} g.disabled=false;return;}
   const b=e.target.closest('[data-wd-del]');if(!b)return;
   const r=(WD.d.routes||[])[+b.dataset.wdDel];if(!r)return;
   if(!confirm('Remove the route '+(r.label||r.who)+' -> '+wdHome(r.cwd)+'? New workers for it then start in the default folder.'))return;
@@ -65,7 +53,6 @@ document.addEventListener('click',async e=>{
 """
 
 CSS = r"""
-.wd-ai textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical}
 .wd-tw{overflow-x:auto}
 .wd-t{width:100%;border-collapse:collapse;font-size:13px}
 .wd-t th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.7;padding:6px 8px;border-bottom:1px solid var(--border)}

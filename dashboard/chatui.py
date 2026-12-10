@@ -292,6 +292,13 @@ button.mic-btn.on{color:#fff;background:#d33!important;animation:micp 1.2s infin
 .thr-host{font-size:16px;line-height:1.3;flex:none}
 .thr-tm{min-width:0;flex:1}
 .thr-topic[data-thr-open]{cursor:pointer}.thr-topic[data-thr-open]:hover{text-decoration:underline}
+/* 2026-12-10: make it obvious a thread card opens: an "Open chat" button, a hint on the topic, separate expand/reply */
+.thr-h{position:relative}.thr-h .thr-tm{flex:1;min-width:0}
+.thr-openbtn{margin-left:auto;align-self:flex-start;white-space:nowrap;flex:none}
+.thr-topic[data-thr-open]::after{content:" \2197";opacity:.45;font-size:.85em}
+.thr-acts{display:flex;gap:8px;flex-wrap:wrap}
+.thr{transition:border-color .15s}.thr:hover{border-color:var(--acc,#5b8cff)}
+@media (max-width:759px){.thr-openbtn{padding:4px 8px}}
 .thr-topic{font-weight:700;font-size:14px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .thr-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px}
 .thr-meta .tag.ord{margin-left:auto}
@@ -331,6 +338,69 @@ button.mic-btn.on{color:#fff;background:#d33!important;animation:micp 1.2s infin
 .chp-hint2{font-size:12px;color:var(--faint)}
 .tg-ic{display:none}
 .tag.ord{cursor:pointer;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--border))}
+/* ---- 2026-12-10 tl2: person view = one list of conversation cards (whole card opens it) ---- */
+.pvc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 2px 2px;font-size:12.5px;font-weight:650;color:var(--muted)}
+.pvc-head .pvc-hw{color:#111;background:var(--dot-needs,#f59e0b);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:750}
+.pvc-head .pvc-tip{margin-left:auto;font-weight:500;color:var(--faint,var(--muted));font-size:11.5px}
+#chpBody section.thr.pvc{margin:10px 0!important;padding:11px 12px 8px;cursor:pointer;position:relative;overflow:visible;
+  transition:border-color .12s,box-shadow .12s,transform .06s,background .12s}
+#chpBody section.thr.pvc:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--border))!important;background:color-mix(in srgb,var(--accent) 4%,var(--surface))!important}
+#chpBody section.thr.pvc:active{transform:translateY(1px)}
+#chpBody section.thr.pvc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#chpBody section.thr.pvc.needs{border:1.5px solid var(--dot-needs,#f59e0b)!important;background:color-mix(in srgb,var(--dot-needs,#f59e0b) 7%,var(--surface))!important}
+#chpBody section.thr.pvc.end{opacity:.68}
+#chpBody section.thr.pvc.end:hover,#chpBody section.thr.pvc.end:focus-within{opacity:1}
+.pvc-top{display:flex;align-items:center;gap:8px;min-width:0}
+.pvc-sd{width:9px;height:9px;border-radius:50%;flex:none;background:var(--faint,#999)}
+.pvc-sd.work{background:var(--run,#16a34a);box-shadow:0 0 0 3px color-mix(in srgb,var(--run,#16a34a) 22%,transparent)}
+.pvc-sd.needs{background:var(--dot-needs,#f59e0b);box-shadow:0 0 0 3px color-mix(in srgb,var(--dot-needs,#f59e0b) 25%,transparent)}
+.pvc-sd.idle{background:var(--accent)}
+.pvc-t{flex:1;min-width:0;font-weight:700;font-size:14.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pvc.unread .pvc-t{font-weight:800}
+.pvc-new{flex:none;background:var(--danger,#dc2626);color:#fff;border-radius:99px;padding:0 7px;font-size:10px;font-weight:750;line-height:17px}
+.pvc-tm{flex:none;font-size:12px;color:var(--muted)}
+.pvc-chev{flex:none;font-size:22px;line-height:1;color:var(--muted);margin:-2px 0 0 2px;transition:transform .12s,color .12s}
+.pvc:hover .pvc-chev{color:var(--accent);transform:translateX(2px)}
+.pvc-meta{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin:6px 0 0 17px;font-size:12px}
+.pvc-n{color:var(--muted)}
+.pvc-id{margin-left:auto;font:11px var(--mono,monospace);color:var(--faint,var(--muted))}
+.pvc-src{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:99px;padding:1px 8px 1px 6px}
+.pvc-src.gchat{background:rgba(0,172,71,.12);color:#00832d}
+:root[data-theme=dark] .pvc-src.gchat{color:#3ddc84}
+.pvc-src.teams{background:rgba(91,95,199,.14);color:#5b5fc7}
+:root[data-theme=dark] .pvc-src.teams{color:#9ea2ff}
+.pvc-src.dash{background:var(--accent-weak,rgba(99,102,241,.12));color:var(--accent)}
+.pvc-pv{margin:6px 0 0 17px;font-size:13px;line-height:1.4;color:var(--text);opacity:.85;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pvc-pv b{font-weight:700}
+.pvc-pv.muted{color:var(--muted)}
+.pvc-acts{display:flex;align-items:center;gap:6px;margin:6px 0 0 11px}
+.pvc-acts .btn.sm{min-height:28px;font-size:12px}
+.pvc-open{margin-left:auto;font-size:12px;font-weight:650;color:var(--accent);opacity:0;transition:opacity .12s}
+.pvc:hover .pvc-open,.pvc:focus-visible .pvc-open{opacity:1}
+#chpBody section.thr.pvc .thr-r{margin:8px -12px -8px;cursor:auto}
+@media (max-width:759px){.pvc-head .pvc-tip{display:none}.pvc-open{display:none}.pvc-meta,.pvc-pv{margin-left:0}.pvc-acts{margin-left:-6px}
+  .pvc-id{margin-left:0}.pvc-acts .btn.sm{min-height:34px}}
+@media (hover:none){.pvc-open{display:none}}
+body.pane #chpBody section.thr.pvc{margin:4px 0!important;padding:6px 8px 4px}
+body.pane .pvc-t{font-size:12.5px}body.pane .pvc-meta,body.pane .pvc-pv{margin-left:0;font-size:11px}
+body.pane .pvc-head{margin:4px 2px 0;font-size:11px}body.pane .pvc-head .pvc-tip,body.pane .pvc-open{display:none}
+/* 2026-12-10 tl2: a bot-typed prompt shows as the sender's real message; the wrapper is folded under it */
+details.instr{margin:6px 0 0;font-size:12px}
+details.instr>summary{cursor:pointer;color:var(--muted);font-weight:650;list-style:none;display:inline-flex;align-items:center;gap:5px;min-height:24px;
+  padding:1px 9px;border:1px dashed var(--border);border-radius:99px;user-select:none}
+details.instr>summary::-webkit-details-marker{display:none}
+details.instr>summary::before{content:"\25b8";font-size:10px}
+details.instr[open]>summary::before{content:"\25be"}
+details.instr>summary:hover{color:var(--text);border-color:var(--accent)}
+details.instr pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;margin:6px 0 0;padding:8px 10px;border-radius:8px;
+  background:var(--surface-2);border:1px solid var(--border);font:11.5px/1.45 var(--mono,monospace);color:var(--text)}
+/* 2026-12-10: chats started from a settings page ("Configure with Claude") */
+.cfgback{display:inline-flex!important;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
+.cfgdone{margin:14px auto 6px;max-width:560px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;
+  border:1px solid color-mix(in srgb,var(--run,#16a34a) 50%,var(--border));background:color-mix(in srgb,var(--run,#16a34a) 9%,var(--surface));font-size:13px}
+.cfgdone b{color:var(--run,#16a34a)}
+.cfgback .lbs{display:none}
+@media (max-width:759px){.cfgback .lbx,.cfgback .lbp{display:none}.cfgback .lbs{display:inline}.cfgback{padding:0 9px!important;min-height:32px}}
 """
 
 JS = r"""
@@ -360,7 +430,7 @@ JS = r"""
     const w=document.createElement('span'); w.className='mic-wrap'+(ta.id==='ntText'?' big':'');
     ta.parentNode.insertBefore(w,ta); w.appendChild(ta); w.appendChild(b);
   }
-  const SEL='#chpIn,[data-thr-in],#ntText,#sfAiText';
+  const SEL='#chpIn,[data-thr-in],#ntText,.cfg-in';
   const scan=()=>document.querySelectorAll(SEL).forEach(attach);
   new MutationObserver(scan).observe(document.body,{childList:true,subtree:true}); scan();
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&rec)stop();});
@@ -492,8 +562,32 @@ function drillSave(k){try{let d=DRILL;
   sessionStorage.setItem('chDrill',JSON.stringify(d));}catch(e){}}
 /* polls run only while this chat can be seen: the full page while multiview is off, a pane while it is on */
 function chLive(){return document.visibilityState==='visible'&&!$('chp').hidden&&(PANE&&parent!==window?parent.mvOn===true:!mvOn);}
+/* 2026-12-10: a chat started from a settings page ("Configure with Claude": worker_request + chatOpen(...,{starting:true}))
+   remembers that page (localStorage cfgback:<name>, kept 14 days, so a reload keeps it): its header gets
+   "<- Back to <page> settings", browser back returns there, and a "Done. Check <page> settings" banner shows once Claude
+   has answered and is idle. Callers may also pass {back:{settings:'notif'}}. */
+const CFG_LABELS={bots:'Bots & services',conn:'Chat apps',replies:'People & spaces',groups:'Groups & access',lease:'Active computer',
+  sched:'Scheduled',know:'Knowledge',notif:'Notifications',safety:'Safety',logs:'Logs',keys:'Look & keys',workdirs:'Projects',stats:'Stats',about:'About'};
+function cfgLabel(pg){const b=document.querySelector('.setnav [data-sub="'+pg+'"]');const t=b&&b.textContent.replace(/\s+/g,' ').trim();return t&&t.length<30?t:(CFG_LABELS[pg]||pg);}
+function cfgBackOf(name){try{const v=JSON.parse(localStorage.getItem('cfgback:'+name)||'null');
+  if(v&&v.page&&Date.now()-(v.t||0)<14*864e5)return v;}catch(e){}return null;}
+function cfgBackSet(name,page){if(!name||!page)return;try{localStorage.setItem('cfgback:'+name,JSON.stringify({page,label:cfgLabel(page),t:Date.now()}));}catch(e){}}
+let CFGB_GO=null;
+function cfgRefresh(pg){try{if((pg==='conn'||pg==='groups'||pg==='remote')&&typeof loadGroups==='function')loadGroups(true);}catch(e){}}
+function cfgShow(pg){try{go(pg);}catch(e){} cfgRefresh(pg);}
+function cfgGoBack(){
+  const b=CH.cfgBack; if(!b)return;
+  if(!PANE&&history.state&&history.state.chat){CFGB_GO=b.page;history.back();return;}  // the popstate handler finishes it
+  chatClose(true); cfgShow(b.page);
+}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-cfgback]');if(!b)return;e.preventDefault();cfgGoBack();});
 function chatOpen(name,host,opts){
   if(!name)return;
+  // 2026-12-10: started from a settings page -> remember the page for the way back
+  let cfgFrom=opts&&opts.back&&opts.back.settings||'';
+  if(cfgFrom)opts=Object.assign({},opts,{back:null});
+  else if(opts&&opts.starting&&typeof sec!=='undefined'&&sec==='settings'&&typeof sub!=='undefined')cfgFrom=sub;
+  if(cfgFrom)cfgBackSet(name,cfgFrom);
   if(opts&&opts.back&&opts.back.person){DRILL[opts.back.person.name]={name,host:host||''};drillSave(opts.back.person.name);}
   CH.parked=null;
   const same=CH.name===name&&CH.host===(host||'');
@@ -515,6 +609,7 @@ function chatOpen(name,host,opts){
     try{CH.seen=+localStorage.getItem(seenKey())||0;}catch(e){CH.seen=0;}
     if(opts&&opts.starting)$('chpBody').innerHTML='<div class="chp-empty">Starting a new worker...</div>'; else chSkeleton();
     $('chpIn').value=(chDraft[name]||'');}
+  CH.cfgBack=CH.mode==='person'?null:cfgBackOf(name);
   $('chp').hidden=false; $('chp').classList.toggle('hasback',!!CH.back); document.body.classList.add('chp-open');  // side panel: no scrim, the list stays scrollable
   if(hit){const b=$('chpBody'), put=()=>{b.scrollTop=hit.bottom?b.scrollHeight:hit.scroll;};
     CH.stick=hit.bottom; put(); requestAnimationFrame(put);
@@ -526,7 +621,8 @@ function chatOpen(name,host,opts){
   clearInterval(CH.ctimer); CH.ctimer=setInterval(()=>{if(chLive())chThread();},30000);
   const h='#chats/chat/'+encodeURIComponent(name)+(host?'@'+host:'');
   // a multiview pane never pushes history: the entries of several iframes share one back stack
-  try{if(narrow.matches&&!PANE&&opts&&opts.back&&!(history.state&&history.state.task))history.pushState({chat:1,task:1},'',h);
+  try{if(cfgFrom&&!PANE&&!(history.state&&history.state.chat))history.pushState({chat:1,cfg:1},'',h);  // back = the settings page
+    else if(narrow.matches&&!PANE&&opts&&opts.back&&!(history.state&&history.state.task))history.pushState({chat:1,task:1},'',h);
     else if(narrow.matches&&!PANE&&!(history.state&&history.state.chat))history.pushState({chat:1},'',h);else history.replaceState(history.state,'',h);}catch(e){}
   document.body.classList.add('conv-open'); markSel();
   setTimeout(()=>{if(!narrow.matches&&!$('chpIn').disabled)$('chpIn').focus();},250);
@@ -558,7 +654,11 @@ function chatClose(fromPop){
   try{history.replaceState(null,'','#'+(sec||'chats'));}catch(e){}
   CH.name=null; markSel(); if(lastAct)renderList(lastAct);
 }
-addEventListener('popstate',()=>{if($('chp').hidden)return; if(CH.back)backToPerson(); else chatClose(true);});
+addEventListener('popstate',()=>{
+  if(CFGB_GO){const pg=CFGB_GO;CFGB_GO=null;if(!$('chp').hidden)chatClose(true);cfgShow(pg);return;}
+  if($('chp').hidden)return; if(CH.back)backToPerson();
+  else if(CH.cfgBack&&!PANE){const pg=CH.cfgBack.page;chatClose(true);cfgShow(pg);}  // 2026-12-10: back to the settings page
+  else chatClose(true);});
 function backToPerson(){const b=CH.back; if(!b)return; chMarkSeen(); delete DRILL[b.person.name]; drillSave(b.person.name); chatOpenPerson(b.person,{ptab:'tasks',top:true});}
 function chBack(){if(CH.back){if(history.state&&history.state.task)history.back();else backToPerson();}else chatClose();}
 function chMarkSeen(){
@@ -613,7 +713,7 @@ function chHeader(){
   const t=tgt(), o=t.order||{};
   let title, sub, av, avc, tip='';
   if(CH.mode==='person'){const p=CH.person; title=p.name; av=(p.name[0]||'?').toUpperCase(); avc=ppColor(p.name);
-    const n=CH.tasks.length||CH.srcs.length; sub=grpBadge(p.name,'')+n+' task'+(n>1?'s':'');}
+    const n=CH.tasks.length||CH.srcs.length; sub=grpBadge(p.name,'')+n+' conversation'+(n>1?'s':'');}
   else{title=chatWho(o,CH.name); av=(title[0]||'C').toUpperCase(); avc=o.who?ppColor(title):'var(--p-claude)';
     const st=t.busy?'working':!t.live?(CH.starting?'starting':t.stop==='finished'||o.status==='done'?'done':'stopped'):t.dialog?'needs you':'idle';
     const pc={working:'work',starting:'work','needs you':'needs',idle:'idle'}[st]||'end';
@@ -631,6 +731,7 @@ function chHeader(){
   $('chpTitle').title=PANE?(CH.mode==='person'?title:title+' \u00b7 '+tip):''; $('chpSub').title=PANE?tip:'';
   $('chpTitle').textContent=title; $('chpAv').textContent=av; $('chpAv').style.background=avc; $('chpSub').innerHTML=sub;
   $('chpActs').innerHTML=t.live&&t.busy?'<button class="chp-btn stop" data-ca="stop" title="Interrupt Claude"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span class="lb">Stop</span></button>':'';
+  if(CH.cfgBack&&CH.mode!=='person'&&!PANE)$('chpActs').insertAdjacentHTML('afterbegin','<button type="button" class="btn sm primary cfgback" data-cfgback title="Back to the '+esc(CH.cfgBack.label||cfgLabel(CH.cfgBack.page))+' settings page">\u2190 <span class="lbx">Back to </span><span class="lbp">'+esc(CH.cfgBack.label||cfgLabel(CH.cfgBack.page))+'</span><span class="lbx"> settings</span><span class="lbs">Settings</span></button>');
   $('chpActs').querySelectorAll('[data-ca]').forEach(b=>b.onclick=()=>chKey('Escape'));
   // details (info icon): ids, host, where, sources
   $('chpInfo').innerHTML=CH.mode==='person'?CH.srcs.map(x=>'<div><b>'+esc(x.name)+'</b> · '+esc(x.host||HOST)+' · '+esc(WORD[x.status]||x.status||'')+'<br><span>'+esc(x.ask||'')+'</span></div>').join(''):
@@ -669,8 +770,9 @@ function chHeader(){
   chComposer();
 }
 function chTabs(){
-  const person=CH.mode==='person', tasks=person&&CH.ptab==='tasks';
-  $('chpTabs').hidden=!person;
+  // 2026-12-10 tl2: the person view is ONE conversations list (cards); the Timeline | Tasks tabs are gone
+  const person=CH.mode==='person', tasks=false;
+  $('chpTabs').hidden=true;
   if(person){const n=CH.tasks.length;
     $('chpTabs').innerHTML='<button role="tab" data-pt="timeline" aria-selected="'+(!tasks)+'">Timeline</button><button role="tab" data-pt="tasks" aria-selected="'+tasks+'">Tasks ('+n+')</button>';
     $('chpTabs').querySelectorAll('[data-pt]').forEach(b=>b.onclick=()=>{CH.ptab=b.dataset.pt;chTabs();chComposer();});}
@@ -900,6 +1002,11 @@ function dedupeMsgs(list){
   const ask=list.find(e=>e.src==='ask');
   if(ask)list=list.filter(e=>e===ask||!(e.kind==='msg'&&e.party===ask.party&&Math.abs((e.t||0)-(ask.t||0))<=3600&&askN(e)===askN(ask)));
   list.forEach(e=>{
+    // 2026-12-10 tl2: a teammate's follow-up handed to Claude (session, wrapper folded) and its Google Chat copy = one bubble
+    if(e.kind==='msg'&&e.party==='teammate'){const n=msgNorm(e.text), ec=e.src==='Chat';
+      const k=n&&out.findIndex(x=>x.kind==='msg'&&x.party==='teammate'&&(x.src==='Chat')!==ec&&Math.abs((x.t||0)-(e.t||0))<=900&&msgNorm(x.text)===n);
+      if(k!==''&&k>=0){const x=out[k], c=ec?e:x, o2=ec?x:e;
+        out[k]=Object.assign({},c,{instr:c.instr||o2.instr,srcs:['Chat',o2.src||'session'],both:true});return;}}
     const sd=e.kind==='msg'&&side(e);
     if(sd){const n=msgNorm(e.text);
       const k=out.findIndex(x=>x.kind==='msg'&&side(x)===sd&&Math.abs((x.t||0)-(e.t||0))<=120&&msgNorm(x.text)===n);
@@ -1100,8 +1207,11 @@ function evHtml(e,openSys,o){
     return '<div class="needrow"><div class="nh">\u26A0 Needs you &middot; '+nptTime(e.t)+'</div><div class="nq">'+esc(e.text||'')+'</div><div class="nf">Reply below with <b>Claude</b> selected to answer the remote Claude.</div></div>';
   if(e.kind==='sys'&&e.small)  // background job finished, conversation compacted: one quiet line
     return '<div class="sysrow sm"><span class="st" title="'+esc((e.text||'').slice(0,400))+'">'+esc(e.label||'System')+' &middot; '+nptTime(e.t)+'</span></div>';
+  if(e.kind==='sys'&&e.instr_only)  // 2026-12-10 tl2: a prompt that is only instructions: one folded row, raw text inside
+    return '<details class="sysrow" data-id="'+esc(e.id)+'"'+(openSys.has(e.id)?' open':'')+'><summary>\u{1F4CB} '+esc(e.label||'Instructions sent to Claude')+' &middot; '+nptTime(e.t)+'</summary><div class="sb"><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.text||'')+'</pre></div></details>';
   if(e.kind==='sys')
-    return '<details class="sysrow" data-id="'+esc(e.id)+'"'+(openSys.has(e.id)?' open':'')+'><summary>'+esc(e.label||'System')+(o.noOrd?'':' &middot; '+esc(e.ord||e.src||''))+' &middot; '+nptTime(e.t)+'</summary><div class="sb md">'+md(e.text)+'</div></details>';
+    return '<details class="sysrow" data-id="'+esc(e.id)+'"'+(openSys.has(e.id)?' open':'')+'><summary>'+esc(e.label||'System')+(o.noOrd?'':' &middot; '+esc(e.ord||e.src||''))+' &middot; '+nptTime(e.t)+'</summary><div class="sb md">'+md(e.text)+
+      (e.instr?instrHtml(e,openSys):'')+'</div></details>';
   const p=partyOf(e), me=p==='me';
   const hst=e.host||(p==='claude'?(e.ordHost||CH.host||HOST):''), hic=SINGLE?'':hst==='phone'?' \u{1F4F1}':hst==='laptop'?' \u{1F4BB}':'';
   const name=(p==='claude'?'Claude':p==='bot'?'Bot as '+OWNER:me?OWNER:(e.who||'Teammate'))+(o.noOrd?'':hic);
@@ -1117,9 +1227,12 @@ function evHtml(e,openSys,o){
     '<span class="tm">'+(o.day?esc(nptDay(e.t).replace(/,.*$/,''))+' ':'')+nptTime(e.t)+'</span>'+delBtn(e,me,o)+'</div>'+
     (o.peek?'<div class="bb-b pk"><span class="pkt">'+esc(plain(e.text).slice(0,600))+'</span></div>':
     (e.quote?'<div class="tq"><b>\u21A9 '+esc(e.quote.who===OWNER?'You ('+OWNER+')':e.quote.who||'')+'</b> '+esc((e.quote.text||'').slice(0,220))+'</div>':'')+
-    '<div class="bb-b md'+(long&&!open?' fold':'')+'">'+md(e.text)+'</div>')+
+    '<div class="bb-b md'+(long&&!open?' fold':'')+'">'+md(e.text)+'</div>'+(e.instr?instrHtml(e,openSys):''))+
     (long&&!o.peek?'<button class="bb-x" data-fold="'+esc(e.id)+'">'+(open?'Show less':'Show all')+'</button>':'')+'</div></div>';
 }
+/* 2026-12-10 tl2: the wrapper of a bot-typed prompt (rules, how to answer, thread hints), collapsed by default */
+function instrHtml(e,openSys){const id='i:'+e.id;
+  return '<details class="instr" data-id="'+esc(id)+'"'+(openSys&&openSys.has(id)?' open':'')+'><summary title="What the bot sent to Claude around this message">Instructions sent to Claude</summary><pre>'+esc(e.instr||'')+'</pre></details>';}
 /* dense: icon-only target buttons in a multiview pane (.tg-ic shown, .lb hidden there; the reverse in the normal view) */
 const TG_C='<span class="tg-ic c" aria-hidden="true">C</span>', TG_T='<span class="tg-ic t" aria-hidden="true">T</span>';
 const GCHAT_SVG='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="#00832d" d="M4 3h16a2 2 0 012 2v11a2 2 0 01-2 2H9l-5 4v-4a2 2 0 01-2-2V5a2 2 0 012-2z"/><path fill="#00ac47" d="M4 3h8v15H9l-5 4v-4a2 2 0 01-2-2V5a2 2 0 012-2z"/><path fill="#ffba00" d="M7 8h10v2H7zM7 12h7v2H7z"/></svg>';
@@ -1161,6 +1274,10 @@ function chRender(){
     h+=evHtml(e,openSys);
   });
   if(CH.chatErr&&CH.order&&CH.order.has_thread)h+='<div class="chp-more">Chat thread: '+esc(CH.chatErr)+'</div>';
+  // 2026-12-10: a settings-page chat whose worker answered and is idle: the way back to that page
+  const lastM=ev.filter(e=>e.kind==='msg').pop();
+  if(CH.cfgBack&&!CH.busy&&!CH.starting&&!CH.dialog&&lastM&&lastM.party==='claude'){const L=esc(CH.cfgBack.label||cfgLabel(CH.cfgBack.page));
+    h+='<div class="cfgdone" role="status"><b>\u2713 Done.</b><span>Check the '+L+' settings.</span><button type="button" class="btn sm primary" data-cfgback>Open '+L+' settings \u2192</button></div>';}
   const changed=chSetBody(body,h);
   const pend=ev.filter(e=>e.kind==='sched'&&/scheduled|repeats|due/.test(e.st));
   $('chpSched').hidden=!pend.length;
@@ -1222,6 +1339,13 @@ function chRenderThreads(){
   const body=$('chpBody'); const atBottom=body.scrollHeight-body.scrollTop-body.clientHeight<80;
   const openSys=new Set([...body.querySelectorAll('details[open][data-id]')].map(d=>d.dataset.id));
   const ae=document.activeElement, focusK=ae&&ae.dataset&&ae.dataset.thrIn, selS=ae&&ae.selectionStart, selE=ae&&ae.selectionEnd;
+  // 2026-12-10: while a thread reply box has focus, do not rebuild the cards (replacing the focused textarea closes
+  // the phone keyboard); render once when the box loses focus. Sends/clicks pass THR.force.
+  if(focusK&&!THR.force&&body.contains(ae)){
+    if(!THR.pend){THR.pend=1;ae.addEventListener('blur',()=>setTimeout(()=>{THR.pend=0;
+      const a2=document.activeElement;if(!(a2&&a2.dataset&&a2.dataset.thrIn))chRender();},150),{once:true});}
+    return;}
+  THR.force=0;
   // a DM is shared by every order of that person: each Chat message goes to ONE thread, the order that had
   // started most recently before it (else the earliest order), so threads do not repeat each other's messages
   const own={};
@@ -1236,67 +1360,100 @@ function chRenderThreads(){
     const last=Math.max(0,...ev.filter(e=>!(e.kind==='sys'&&e.small)).map(e=>e.t||0));
     return {s,i,ev,last:last||(s.t||0)};
   }).sort((a,b)=>a.last-b.last);
-  let h='';
-  if((CH.older||[]).length)h+='<div class="chp-more"><button class="btn sm" id="chOlder">Load older ('+CH.older.length+')</button></div>';
-  if(!th.length)h+='<div class="chp-empty">No threads.</div>';
-  th.forEach(({s,i,ev,last})=>{
-    const k=thrKey(s), st=thrState(s), open=!!THR.open[k], hic=s.host==='phone'?'\u{1F4F1}':'\u{1F4BB}';
-    const topic=s.title||shortTitle({ask:s.ask||(s.order||{}).ask,name:s.name}), full=plain(s.ask||(s.order||{}).ask||'');  // 2026-12-07 short title
-    const unread=CH.seen&&ev.some(e=>e.t>CH.seen&&e.party!=='owner');
-    const f=Math.max(0,ev.findIndex(e=>e.kind!=='tools'&&!e.small));  // the opening message (not a "worked" row)
-    const nMsg=ev.length, showAll=open;
-    let lj=-1; for(let j=nMsg-1;j>=0;j--){if(ev[j].kind!=='tools'&&!ev[j].small){lj=j;break;}}
-    if(lj<0)lj=nMsg-1;
-    const hidden=showAll?0:Math.max(0,nMsg-1);
-    h+='<section class="thr'+(st.c==='needs'?' needs':'')+'" data-thr="'+esc(k)+'">'+
-      '<header class="thr-h"><span class="thr-host" title="'+esc(s.host||HOST)+'">'+hic+'</span>'+
-      '<div class="thr-tm"><div class="thr-topic" role="button" tabindex="0" data-thr-open="'+i+'" title="Open this task on its own: '+esc(full)+'">'+esc(topic)+'</div><div class="thr-meta">'+schedIcon(((lastAct&&lastAct.workers||[]).find(w=>w.name===s.name&&(w.host||'')===(s.host||''))||{}).sched)+grpBadge((s.order||{}).who||(CH.person||{}).name,(s.order||{}).where)+'<span class="pill-st '+st.c+'">'+esc(st.w)+'</span>'+
-      (s.hint&&s.live?'<span class="small">'+esc(s.hint)+'</span>':'')+(unread?'<span class="thr-new">new</span>':'')+
-      '<span class="small">'+esc(rowTime(last))+'</span><button class="tag ord" data-thr-open="'+i+'" title="Open this task on its own">'+esc(s.name)+'</button></div></div></header>';
-    if(!s.loaded&&!ev.length)h+='<div class="thr-b"><div class="chp-empty" style="padding:10px">Loading...</div></div>';
-    else{
-      h+='<div class="thr-b">';
-      if(!ev.length)h+='<div class="small" style="padding:4px 6px">No messages yet.</div>';
-      const show=showAll?ev.map((e,j)=>j):(nMsg?[lj]:[]);
-      if(!showAll)h+='<div class="thr-peek">';
-      show.forEach((j,n)=>{
-        h+=evHtml(ev[j],openSys,{noOrd:true,peek:!showAll,day:showAll&&(n===0||nptDay(ev[j].t)!==nptDay(ev[show[n-1]].t))});
-      });
-      if(!showAll)h+='</div>'+(nMsg?'<button class="thr-more btn sm ghost" data-thr-x="'+esc(k)+'" aria-expanded="false">'+(hidden?'View '+hidden+' more \u00b7 ':'')+'Reply</button>':'');
-      if(open)h+='<button class="thr-more btn sm ghost" data-thr-x="'+esc(k)+'" aria-expanded="true">Collapse</button>';
-      h+='</div>';
-    }
-    const ended=!s.live, canRestart=s.resumable||/^ORDER-/.test(s.name);
-    // 2026-12-07: Claude (default) | Chat as owner -> <person>, only when the order has a Chat thread/DM
-    const hasThr=!!((s.order||{}).has_thread||s.has_thread), toChat=hasThr&&THR.tgt[k]==='chat';
-    const peer=chatPeer(Object.assign({about:(CH.person||{}).name},s.order||{},{where:(s.order||{}).where||s.where}));
+  // 2026-12-10 tl2 (owner feedback: "the timeline can be confusing"): ONE list of this person's conversations, newest
+  // activity first, waiting-for-you pinned on top, done ones dimmed. The whole card opens the conversation full size
+  // (back arrow returns here); a small Reply opens a quick-reply box inside the card. Older orders (not loaded yet)
+  // show as cards from the activity data; "Load older" fetches their messages.
+  const wOf=(n,hs)=>((lastAct&&lastAct.workers)||[]).find(w=>w.name===n&&(w.host||'')===(hs||''))||(CH.tasks||[]).find(w=>w.name===n&&(w.host||'')===(hs||''))||null;
+  const cards=th.map(({s,i,ev,last})=>{
+    const w=wOf(s.name,s.host), msgs=ev.filter(e=>e.kind==='msg');
+    let st=thrState(s); if(w&&stCls(w)==='needs')st={c:'needs',w:w.crashed&&w.resumable&&!w.live?'Stopped':'Waiting for you'};
+    const lm=msgs[msgs.length-1], p=lm&&partyOf(lm);
+    return {k:thrKey(s),s,i,w,st,last,n:s.loaded?msgs.length:null,
+      who:lm?(p==='claude'?'Claude':p==='me'?'You':p==='bot'?'Bot as '+OWNER:firstName(lm.who||'Teammate')):'',
+      text:lm?plain(lm.text):'',unread:!!(CH.seen&&ev.some(e=>e.t>CH.seen&&e.party!=='owner'))};});
+  (CH.older||[]).forEach(o=>{const w=wOf(o.name,o.host)||o, c=stCls(w), lm=lastMsg(w);
+    cards.push({k:thrKey(o),s:o,i:-1,w,st:{c,w:c==='work'?'Working':c==='needs'?(w.crashed?'Stopped':'Waiting for you'):w.live?'Ready':(w.stop==='finished'||w.status==='done'?'Done':'Stopped')},
+      last:lm.t||o.t||0,n:null,who:lm.who,text:plain(lm.text),unread:unreadOf(w)>0,older:true});});
+  const rk=c=>c.st.c==='needs'?0:1;
+  cards.sort((a,b)=>(rk(a)-rk(b))||(b.last-a.last));
+  const nW=cards.filter(c=>c.st.c==='needs').length;
+  let h='<div class="pvc-head"><span>'+cards.length+' conversation'+(cards.length===1?'':'s')+'</span>'+(nW?'<span class="pvc-hw">'+nW+' waiting for you</span>':'')+
+    '<span class="pvc-tip">Tap a conversation to open it</span></div>';
+  if(!cards.length)h+='<div class="chp-empty">No conversations.</div>';
+  cards.forEach(c=>{
+    const {k,s,i,w,st}=c, o=s.order||{}, where=o.where||s.where||(w&&w.where)||'';
+    const topic=s.title||shortTitle({ask:s.ask||o.ask,name:s.name,title:w&&w.title}), full=plain(s.ask||o.ask||(w&&w.ask)||'');
+    const src=pvSrc(s.name,where,!!(o.has_thread||s.has_thread));
+    const hic=s.host==='phone'?'\u{1F4F1}':'\u{1F4BB}', cls=st.c==='needs'?'needs':st.c==='end'?'end':st.c==='work'?'work':'idle';
+    const sched=schedIcon((w||{}).sched);
+    h+='<section class="thr pvc '+cls+(c.unread?' unread':'')+'" data-thr="'+esc(k)+'" data-pv-open="'+esc(k)+'" role="button" tabindex="0" aria-label="Open conversation: '+esc(topic)+'" title="'+esc(full.slice(0,300))+'">'+
+      '<div class="pvc-top"><span class="pvc-sd '+cls+'" aria-hidden="true"></span><div class="pvc-t">'+esc(topic)+'</div>'+
+      (c.unread?'<span class="pvc-new" title="New messages">new</span>':'')+'<span class="pvc-tm">'+esc(rowTime(c.last))+'</span><span class="pvc-chev" aria-hidden="true">›</span></div>'+
+      '<div class="pvc-meta"><span class="pill-st '+st.c+'">'+esc(st.w)+'</span>'+src+sched+
+      (c.n!=null?'<span class="pvc-n">'+c.n+' message'+(c.n===1?'':'s')+'</span>':'')+
+      (s.hint&&s.live&&st.c==='work'?'<span class="pvc-n">'+esc(s.hint)+'</span>':'')+
+      '<span class="pvc-id" title="'+esc((s.host||HOST)+' · '+s.name)+'">'+hic+' '+esc(s.name)+'</span></div>'+
+      (c.text?'<div class="pvc-pv">'+(c.who?'<b>'+esc(c.who)+':</b> ':'')+esc(c.text.slice(0,400))+'</div>':(!s.loaded&&!c.older?'<div class="pvc-pv muted">Loading…</div>':''));
+    const ended=!s.live, canRestart=s.resumable||/^ORDER-/.test(s.name), rOpen=!!(THR.open[k]||THR.draft[k]);
+    h+='<div class="pvc-acts">'+(/^ALARM-/.test(s.name)?'':'<button type="button" class="btn sm ghost pvc-rb" '+(c.older?'data-pv-load="'+esc(k)+'"':'data-thr-x="'+esc(k)+'"')+' aria-expanded="'+rOpen+'">↩ Reply</button>')+
+      (canRename(s.name)?'<button type="button" class="btn sm ghost" data-pv-rn="'+esc(k)+'" title="Name this task: it then shows as its own chat">Rename</button>':'')+
+      '<span class="pvc-open">Open conversation ›</span></div>';
+    // the quick-reply box: Claude (default) | Chat as owner -> <person>, only when the order has a Chat thread/DM
+    const hasThr=!!(o.has_thread||s.has_thread), toChat=hasThr&&THR.tgt[k]==='chat';
+    const peer=chatPeer(Object.assign({about:(CH.person||{}).name},o,{where:o.where||s.where}));
     const dis=!toChat&&ended&&!canRestart;
     const ph=toChat?'Reply to '+firstName(peer)+' in Google Chat':ended?(canRestart?(PANE?'Message Claude (restarts)':'Message Claude (restarts this chat)'):'This session has ended'):'Message Claude';
-    if(!/^ALARM-/.test(s.name)&&(open||!nMsg||THR.draft[k]))h+='<div class="thr-r'+(toChat?' chat':'')+'">'+
+    if(i>=0&&rOpen&&!/^ALARM-/.test(s.name))h+='<div class="thr-r'+(toChat?' chat':'')+'">'+
       (hasThr?'<div class="thr-tg" role="radiogroup" aria-label="Send to"><button role="radio" data-thr-t="claude" data-k="'+esc(k)+'" aria-checked="'+(!toChat)+'" title="Send to Claude">'+TG_C+'<span class="lb">Claude</span></button>'+
-        '<button role="radio" class="chat" data-thr-t="chat" data-k="'+esc(k)+'" aria-checked="'+toChat+'" title="Post in Google Chat as '+esc(OWNER)+' \u2192 '+esc(firstName(peer))+'">'+GCHAT_SVG+'<span class="lb">Chat as '+esc(OWNER)+' \u2192 '+esc(firstName(peer))+'</span></button></div>':'')+
+        '<button role="radio" class="chat" data-thr-t="chat" data-k="'+esc(k)+'" aria-checked="'+toChat+'" title="Post in Google Chat as '+esc(OWNER)+' → '+esc(firstName(peer))+'">'+GCHAT_SVG+'<span class="lb">Chat as '+esc(OWNER)+' → '+esc(firstName(peer))+'</span></button></div>':'')+
       '<textarea rows="1" maxlength="'+(toChat?4000:8000)+'" data-thr-in="'+esc(k)+'" data-i="'+i+'" placeholder="'+esc(ph)+'"'+(dis?' disabled':'')+'>'+
       esc(THR.draft[k]||'')+'</textarea><button class="thr-send'+(toChat?' chat':'')+'" data-thr-send="'+i+'" aria-label="'+(toChat?'Post in Google Chat':'Send to Claude')+'" title="'+(toChat?'Post in Google Chat as '+esc(OWNER):'Send to Claude')+'"'+(dis?' disabled':'')+'>'+
       '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.45-7.48a1 1 0 000-1.84L3.4 3.6a.99.99 0 00-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z"/></svg></button></div>';
     h+='</section>';
   });
-  if(!chSetBody(body,h)){chBodyWire(body,atBottom&&!focusK);return;}
+  if((CH.older||[]).length)h+='<div class="chp-more"><button class="btn sm ghost" id="chOlder">Load older messages ('+CH.older.length+')</button></div>';
+  const first=CH.stick; CH.stick=false;
+  if(!chSetBody(body,h)){pvWire(body,first,focusK);return;}
   const ob=$('chOlder'); if(ob)ob.onclick=loadOlder;
-  body.querySelectorAll('[data-thr-x]').forEach(b=>b.onclick=()=>{const k=b.dataset.thrX;THR.open[k]=!THR.open[k];const y=body.scrollTop;chRender();body.scrollTop=y;});
-  body.querySelectorAll('[data-thr-open]').forEach(b=>b.onclick=e=>{e.stopPropagation();const s=CH.srcs[+b.dataset.thrOpen];chMarkSeen();
-    chatOpen(s.name,s.host||'',{back:{person:CH.person}});});
+  const byK=k=>cards.find(c=>c.k===k);
+  body.querySelectorAll('[data-thr-x]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.thrX;THR.open[k]=!THR.open[k];const y=body.scrollTop;THR.force=1;chRender();body.scrollTop=y;
+    if(THR.open[k]){const t=body.querySelector('[data-thr-in="'+CSS.escape(k)+'"]');if(t)t.focus();}});
+  body.querySelectorAll('[data-pv-load]').forEach(b=>b.onclick=e=>{e.stopPropagation();const k=b.dataset.pvLoad, ix=(CH.older||[]).findIndex(o=>thrKey(o)===k);
+    if(ix<0)return; CH.srcs.push(CH.older.splice(ix,1)[0]); THR.open[k]=1; THR.force=1; CH.loading=false; chPollPerson(true).then(()=>{const t=body.querySelector('[data-thr-in="'+CSS.escape(k)+'"]');if(t)t.focus();});});
+  body.querySelectorAll('[data-pv-rn]').forEach(b=>b.onclick=e=>{e.stopPropagation();const c=byK(b.dataset.pvRn);if(c)renameAsk([{name:c.s.name,host:c.s.host||''}],(c.w&&c.w.label)||'');});
+  body.querySelectorAll('[data-pv-open]').forEach(sec=>{
+    const open=()=>{const c=byK(sec.dataset.pvOpen);if(!c)return;chMarkSeen();chatOpen(c.s.name,c.s.host||'',{back:{person:CH.person}});};
+    sec.onclick=e=>{if(e.target.closest('button,textarea,input,a,select,label,.thr-r,.att-chips'))return;
+      const sl=getSelection&&getSelection(); if(sl&&!sl.isCollapsed&&sec.contains(sl.anchorNode))return; open();};
+    sec.onkeydown=e=>{if(e.target!==sec)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};});
   body.querySelectorAll('[data-thr-in]').forEach(t=>{
     const grow=()=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight,innerHeight*0.35)+'px';};
     t.oninput=()=>{THR.draft[t.dataset.thrIn]=t.value;grow();};
-    t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();thrSend(+t.dataset.i,t);}};
+    t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();thrSend(+t.dataset.i,t);}
+      else if(e.key==='Escape'&&!t.value){e.preventDefault();THR.open[t.dataset.thrIn]=0;THR.force=1;chRender();}};
     if(t.value)grow();
     if(focusK&&t.dataset.thrIn===focusK){t.focus();try{t.setSelectionRange(selS,selE);}catch(x){}}
   });
-  body.querySelectorAll('[data-thr-t]').forEach(b=>b.onclick=()=>{THR.tgt[b.dataset.k]=b.dataset.thrT;const y=body.scrollTop;chRender();body.scrollTop=y;
+  body.querySelectorAll('[data-thr-t]').forEach(b=>b.onclick=e=>{e.stopPropagation();THR.tgt[b.dataset.k]=b.dataset.thrT;const y=body.scrollTop;THR.force=1;chRender();body.scrollTop=y;
     const t=body.querySelector('[data-thr-in="'+CSS.escape(b.dataset.k)+'"]');if(t)t.focus();});
-  body.querySelectorAll('[data-thr-send]').forEach(b=>b.onclick=()=>{const i=+b.dataset.thrSend;
+  body.querySelectorAll('[data-thr-send]').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.thrSend;
     thrSend(i,body.querySelector('[data-thr-in][data-i="'+i+'"]'));});
-  chBodyWire(body,atBottom&&!focusK);
+  pvWire(body,first,focusK);
+}
+// person view: newest first, so it opens at the TOP (not the bottom like a chat); no "New messages" jump button
+function pvWire(body,first,focusK){
+  try{chBodyWire(body,false);}catch(e){}
+  if(first)CH.pvTop=true;  // stays at the top while the cards load / re-sort, until the owner scrolls
+  if(CH.pvTop&&!focusK)body.scrollTop=0;
+  $('chpJump').hidden=true;
+}
+['wheel','touchmove','keydown'].forEach(ev=>$('chpBody').addEventListener(ev,()=>{CH.pvTop=false;},{passive:true}));
+// 2026-12-10 tl2: where a conversation comes from (chip on the person-view card)
+function pvSrc(name,where,hasThr){
+  if(/^TEAMS-/.test(name||'')||/teams/i.test(where||''))return '<span class="pvc-src teams" title="Microsoft Teams">Teams</span>';
+  if(/^dashboard/i.test(where||'')||(!hasThr&&!where))return '<span class="pvc-src dash" title="Started from this dashboard">Dashboard</span>';
+  return '<span class="pvc-src gchat" title="Google Chat'+(where?' · '+esc(where):'')+'">'+GCHAT_SVG+'Google Chat</span>';
 }
 async function thrSend(i,el){
   if(!el)return; const s=CH.srcs[i]; if(!s)return;
@@ -1360,7 +1517,7 @@ async function chSend(opt){
     if(!T.resumable){CH.newWorker=true;return chSend(opt);}
     const tmp={id:'tmp'+Date.now(),t:Date.now()/1000,party:'owner',src:'dashboard (restarting)',text};
     if(CH.mode==='person'&&!src){tmp.ord=T.name;tmp.ordHost=T.host;}
-    clr(); addTmp(tmp); CH.stick=!src; chRender(); $('chpSend').disabled=true;
+    clr(); addTmp(tmp); CH.stick=!src; THR.force=1; chRender(); $('chpSend').disabled=true;
     const setSrc=v=>{tmp.src=v;if(src){const x=src.items.find(y=>y.id===tmp.id);if(x)x.src=v;personMerge();}};
     try{const j=await actPost({action:'session_resume',name:T.name,host:T.host,text});
       if(j.ok){CH.starting=true;CH.resumed=Date.now()/1000;setSrc('dashboard');

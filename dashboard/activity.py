@@ -20,6 +20,11 @@ import stuck  # 2026-12-10: any interactive screen a worker waits on (dashboard/
 import sys
 import time
 import threading
+try:  # 2026-12-10: bot-typed prompts -> real message + folded instructions
+    import promptfold as _promptfold
+except ImportError:  # imported from another dir (tests, peers)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import promptfold as _promptfold
 
 _CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "core")
 if _CORE not in sys.path:
@@ -884,6 +889,9 @@ def _followups(cfg, name):
             body = m.group(2)
             if t.startswith("Related"):
                 body = body.split(":\n", 1)[-1]
+            f = _promptfold.fold(t)  # 2026-12-10: drop the "(Reply in thread ...)" wrapper from the preview
+            if f and f["text"]:
+                body = f["text"]
             out.append((mt, m.group(1).strip(), body.strip()))
     return out
 
@@ -896,7 +904,7 @@ def _card(cfg, name, b, status, live, now, host, mine=None):
     upd = _iso_epoch(b.get("updated") or "") or 0
     last_fu = fu[-1] if fu else None
     return {"id": "order:" + name, "kind": "order", "name": name, "who": who, "where": where,
-            "short": _short_where(who, where), "ask": _one(b.get("ask"), 200), "ask_full": str(b.get("ask") or "")[:600],
+            "short": _short_where(who, where), "ask": _one(_promptfold.clean_ask(b.get("ask")), 200), "ask_full": _promptfold.clean_ask(b.get("ask"))[:600],
             "did": _one(did, 220),
             "followup": ({"from": last_fu[1], "text": _one(last_fu[2], 200), "t": int(last_fu[0])}
                          if last_fu and last_fu[0] > upd - 5 else None),
@@ -2220,7 +2228,7 @@ def parse_transcript(path):
                 items.append({"id": uid, "t": t, "role": "note", "label": "Conversation compacted",
                               "text": txt[:3000]})
                 continue
-            items.append({"id": uid, "t": t, "role": "user", "text": txt[:6000]})
+            items.append({"id": uid, "t": t, "role": "user", "text": txt[:30000 if _promptfold._PROMPT.match(txt) else 6000]})
             continue
         for i, b in enumerate(cont if isinstance(cont, list) else []):
             if not isinstance(b, dict):
@@ -2342,7 +2350,7 @@ def _early_msgs(path, upto):
                 if x.get("isCompactSummary"):
                     items.append({"id": uid, "t": t, "role": "note", "label": "Conversation compacted", "text": txt[:3000]})
                 else:
-                    items.append({"id": uid, "t": t, "role": "user", "text": txt[:6000]})
+                    items.append({"id": uid, "t": t, "role": "user", "text": txt[:30000 if _promptfold._PROMPT.match(txt) else 6000]})
             elif x.get("type") == "assistant":
                 for i, b in enumerate(cont if isinstance(cont, list) else []):
                     if isinstance(b, dict) and b.get("type") == "text" and (b.get("text") or "").strip():
@@ -2603,7 +2611,7 @@ def last_reply(cfg, name, live):
     return r
 
 
-_READ_RE = re.compile(r"^Read (/\S+?\.md)\s*(?::|now and follow)")
+_READ_RE = re.compile(r"^Read (/\S+?\.md)\s*(?::|now\b)")  # 2026-12-10: also "Read <note> now (a coordination note"
 
 
 def _order_file(cfg, path, cap=6000):
@@ -2665,13 +2673,34 @@ def _classify(cfg, it):
         fu = (body or "").startswith("Follow-up from")
         it.update(party="system", src="chat-orders", label="Follow-up handed to Claude" if fu else "Task handed to Claude",
                   text=(body or t).strip())
+        f = _promptfold.fold(body) if body else None
+        if f and f["kind"] != "task":  # the sender's real message, the wrapper folded under it
+            _fold_into(it, f, "chat-orders")
     elif t.startswith("[Request interrupted"):
         it.update(party="system", src="session", label="Interrupted (Esc)")
-    elif t.startswith(("Follow-up from", "[chat-orders]", "[ORDER-")):
-        it.update(party="system", src="chat-orders", label="Message handed to Claude")
     else:
-        it.update(party="owner", src="session / Telegram")
+        f = _promptfold.fold(t)  # a prompt a bot typed in (task rules, Teams mediator, follow-up)
+        if f:
+            _fold_into(it, f, "chat-orders" if f["kind"] in ("followup", "related", "note", "task") else "session")
+            if f["kind"] == "task":
+                it["fold_task"] = True
+        elif t.startswith(("[chat-orders]", "[ORDER-")):
+            it.update(party="system", src="chat-orders", label="Message handed to Claude")
+        else:
+            it.update(party="owner", src="session / Telegram")
     return it
+
+
+def _fold_into(it, f, src):
+    """A bot-typed prompt -> the real sender's message + the folded wrapper (promptfold.fold result)."""
+    if f["kind"] == "note":  # a peer worker's coordination note stays a system row, without the boilerplate
+        it.update(party="system", src="chat-orders", label="Note from " + f["who"], text=f["text"], instr=f["instr"])
+    elif not f["text"]:  # only instructions: one folded row
+        it.update(party="system", src=src, label="Instructions sent to Claude", text=f["instr"], instr_only=True)
+    else:
+        who = f["who"]
+        it.update(party="teammate" if who else "owner", who=who or _own(), src=src, text=f["text"], instr=f["instr"],
+                  fold_kind=f["kind"])
 
 
 def order_ask(cfg, name, bo=None):
@@ -2681,7 +2710,7 @@ def order_ask(cfg, name, bo=None):
         return None
     bo = bo if bo is not None else (_board_entry(cfg, name) or {})
     files = sorted(f for f in glob.glob(os.path.join(cfg["bot_dir"], "orders", name + "-[0-9]*.md")))
-    text, frm = "", ""
+    text, frm, t = "", "", ""
     if files:
         try:
             t = open(files[0], errors="replace").read(60000)
@@ -2697,8 +2726,10 @@ def order_ask(cfg, name, bo=None):
                 frm = f.group(1).strip() if f else ""
         except OSError:
             pass
+    # 2026-12-10: the Message section ends before the Permissions / Lessons blocks that newer task files add after it
+    text = _promptfold.clean_ask(re.split(r"\n\n(?:Permissions for |Lessons learned|Learning \(|Time now: )", text)[0])
     if not text:
-        text = (bo.get("ask") or "").strip()
+        text = _promptfold.clean_ask(bo.get("ask") or "")
     if not text:
         return None
     who = frm or bo.get("sender") or ""
@@ -2708,8 +2739,11 @@ def order_ask(cfg, name, bo=None):
     except (ValueError, TypeError):
         t0 = int(os.path.getmtime(files[0])) if files else 0
     me = not who or who.startswith(_own())
-    return {"id": "ask", "t": t0, "role": "user", "text": text[:20000], "party": "owner" if me else "teammate",
-            "who": _own() if me else who, "src": "ask", "ask": True}
+    out = {"id": "ask", "t": t0, "role": "user", "text": text[:20000], "party": "owner" if me else "teammate",
+           "who": _own() if me else who, "src": "ask", "ask": True}
+    if files and t:  # the rules the worker got with it, folded under the ask
+        out["instr"] = _promptfold._cap(t)
+    return out
 
 
 HIDDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat-hidden.json")  # 2026-12-08 deleted messages
@@ -2842,9 +2876,13 @@ def _chat_raw(cfg, name, after=None, limit=80):
     sel = [_classify(cfg, i) for i in sel]
     # 2026-12-07 ui2: the full original ask is always the first bubble; the "Task handed to Claude" row it came in as goes
     sel = [i for i in sel if i.get("label") != "Task handed to Claude"]
-    if reset:
-        a = order_ask(cfg, name, bo or {})
-        if a:
+    a = order_ask(cfg, name, bo or {}) if reset or any(i.get("fold_task") for i in sel) else None
+    if a:  # 2026-12-10: an inline task prompt (rules + ask) is the same ask: the ask bubble carries its instructions
+        tp = next((i for i in sel if i.get("fold_task")), None)
+        if tp and not a.get("instr"):
+            a["instr"] = tp.get("instr")
+        sel = [i for i in sel if not i.get("fold_task")]
+        if reset:
             sel = [a] + sel
     out.update(items=sel, reset=reset, more=reset and len(items) > limit)
     out["queued"] = [i["id"] for i in items[-200:] if i.get("queued")]  # still waiting in Claude's queue

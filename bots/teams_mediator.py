@@ -331,6 +331,13 @@ def prompt(ask_id, who, space, text, first):
     lb = lessons.prompt_block(["teams", WS_ID])  # the self-learning knowledge base
     if lb:
         L.append(lb)
+    try:  # the Teams contacts + how to message one of them (core/directory.py; posted or held by to_files())
+        import directory
+        d = directory.teams_block(OUT, ask_id).strip()
+        if d:
+            L.append(d)
+    except Exception as e:
+        log("directory block failed", e)
     return "\n\n".join(L)
 
 
@@ -446,6 +453,11 @@ def collect(st):
         except Exception as ex:
             log(ext, "rejected (closed ask)", aid, str(ex)[:120])
         ws("rm -f %s/%s" % (OUT, n), 60)
+    for n in [n for n in files if TO_FILE.match(n) and TO_FILE.match(n).group(1) not in asks]:
+        tg("a message for '%s' was written after its Teams ask %s closed; not sent:\n%s"
+           % (TO_FILE.match(n).group(2), TO_FILE.match(n).group(1), files[n][:300]))
+        log("to: ask closed, dropped", n)
+        ws("rm -f %s/%s" % (OUT, n), 60)
     if not asks:
         return
     needs = jload(NEEDS, {})
@@ -469,6 +481,7 @@ def collect(st):
                     unsent = True  # keep the file and the ask open: the next round posts it again
                     continue
             ws("rm -f %s/%s" % (OUT, n), 60)
+        to_files(st, ask_id, a, files)
         if ask_id + ".need" in files and ask_id not in needs:
             q = files[ask_id + ".need"].splitlines()[0][:400] if files[ask_id + ".need"] else "(no text)"
             needs[ask_id] = {"who": a["who"], "q": q, "session": a["session"], "t": int(time.time()), "ask": a["text"]}
@@ -502,6 +515,49 @@ def collect(st):
         elif time.time() - a["t"] > 2 * 86400:
             done_ask(st, ask_id, asks.pop(ask_id), "expired")
     jsave(NEEDS, needs)
+
+
+TO_FILE = re.compile(r"^(t\d+)\.to-([a-z0-9_-]+)-(\d+)\.md$")
+
+
+def to_files(st, ask_id, a, files):
+    """<ask>.to-<key>-<n>.md = a message the session wants to send to ANOTHER watched Teams person (core/directory.py).
+    The owner's own ask (notes chat): posted in that person's 1:1 chat. A teammate's ask: never sent on its own, the
+    owner gets the draft on Telegram and decides. Unknown key or no 1:1 chat: Telegram, file dropped. A failed post
+    stays for the next poll; a retry first reads the chat so a post that went through is not sent twice."""
+    names = sorted((n for n in files if TO_FILE.match(n) and TO_FILE.match(n).group(1) == ask_id),
+                   key=lambda n: int(TO_FILE.match(n).group(3)))
+    for n in names:
+        key, body = TO_FILE.match(n).group(2), files[n]
+        conv = st.get("conv", {}).get(key) if key in PEOPLE else None
+        if body and a.get("sim"):
+            a.setdefault("replies", []).append({"t": int(time.time()), "text": "[to %s] %s" % (key, body[:20000])})
+            log("sim to", key, repr(body[:80]))
+        elif body and a.get("key") != OWNER_KEY:
+            tg("%s's Teams session wants to message '%s' (not sent, needs your OK):\n%s" % (a.get("who"), key, body[:1500]))
+            log("to: held for the owner", n)
+        elif body and conv:
+            failed = a.setdefault("to_failed", [])
+            try:
+                if n in failed:
+                    d = teams("thread", "--conversationId", conv, "--limit", "3")
+                    said = {_norm(text_of(m)) for m in (d.get("messages") or []) if mine(m)[0]}
+                    if is_bot_post(said, _norm(body)):
+                        log("to", key, "already posted", n)
+                        ws("rm -f %s/%s" % (OUT, n), 60)
+                        continue
+                teams("send_message", body[:20000], "--conversationId", conv, timeout=120)
+                bot_said(st, body)
+                log("posted", n, "to", key)
+            except Exception as e:
+                if n not in failed:
+                    failed.append(n)
+                log("to post failed", n, str(e)[:200])
+                continue
+        elif body:
+            tg("A Teams session wanted to message '%s', but that person has no known 1:1 chat; not sent:\n%s" % (key, body[:300]))
+            log("to: no chat for", key, n)
+        ws("rm -f %s/%s" % (OUT, n), 60)
 
 
 def _norm(t):

@@ -344,7 +344,8 @@ def chat(name):
                           "src": "claude", "label": "To Claude", "text": tx[mk.end():]})
         elif x["k"] == "u":
             items.append({"id": "%s.w%s" % (name, x.get("uuid")), "t": x["t"], "role": "note", "party": "system", "src": "claude",
-                          "kind": "sys", "label": "handed to Claude", "text": "Teams message handed to the worker Claude"})
+                          "kind": "sys", "label": "handed to Claude", "text": "Teams message handed to the worker Claude",
+                          "instr": tx[:12000]})  # the full prompt, folded ("Instructions sent to Claude")
         else:
             items.append({"id": "%s.w%s" % (name, x.get("uuid")), "t": x["t"], "role": "assistant", "party": "claude",
                           "who": "Claude", "src": "claude", "text": tx})

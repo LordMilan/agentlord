@@ -23,8 +23,11 @@ import ui2
 import brand
 import safetyui  # Settings > Safety
 import workdirsui  # Settings > Projects (where workers start)
-import claudecfg  # Configure-with-Claude prompts
+import claudecfg  # Configure with Claude: one box per settings page
+import settingsui  # settings nav, access matrix, group cards
+import statsui  # autonomy stats: Home panel + Settings > Stats
 import updatesui  # Settings > About > Updates (core/updates.py)
+import json as _json_mod
 
 TITLE = "AgentLord"
 
@@ -246,6 +249,7 @@ pre.log{margin:8px 0 0;max-height:62vh;overflow:auto;white-space:pre-wrap;font:1
 ICONS = {
     "needs": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
     "chats": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    "sched": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     "bots": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
     "lease": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10l-3-3M17 17H7l3 3"/></svg>',
     "settings": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
@@ -265,6 +269,7 @@ BODY = r"""
   <button class="rb" data-go="needs" title="Waiting for you" aria-label="Waiting for you">@@I_needs@@<span class="badge red zero" id="b-needs">0</span><span class="rl">For you</span></button>
   <button class="rb" data-go="new" title="New task" aria-label="New task">@@I_plus@@<span class="rl">New</span></button>
   <span class="rsp"></span>
+  <button class="rb" data-go="sched" title="Schedules: tasks Claude runs by itself on a timer" aria-label="Schedules">@@I_sched@@<span class="rl">Schedules</span></button>
   <button class="rb" data-go="bots" title="Bots" aria-label="Bots">@@I_bots@@<span class="badge" id="b-bots"></span><span class="rl">Bots</span></button>
   <button class="rb" data-go="settings" title="Settings" aria-label="Settings">@@I_settings@@<span class="badge" id="b-upd"></span><span class="rl">Settings</span></button>
   <button class="rb" id="themeBtn" title="Theme" aria-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></button>
@@ -315,10 +320,9 @@ BODY = r"""
   <div class="pg-in">
     @@BRANDBAR@@
     <div class="pg-h"><h1>Settings</h1><span class="pill" id="hostpill" title="Which computer runs the bots"><span class="dot"></span>&mdash;</span><span class="stamp" id="stamp"></span></div>
-    <div class="subtabs" role="tablist">
-      <button role="tab" data-sub="bots">Bots</button><button role="tab" data-sub="conn">Connections</button><button role="tab" data-sub="groups">Groups</button><button role="tab" data-sub="lease">Active computer</button><button role="tab" data-sub="sched">Scheduled</button><button role="tab" data-sub="know">Knowledge</button><button role="tab" data-sub="notif">Notifications</button><button role="tab" data-sub="replies">Chat replies</button><button role="tab" data-sub="keys">Look &amp; keys</button><button role="tab" data-sub="workdirs">Projects</button><button role="tab" data-sub="safety">Safety</button><button role="tab" data-sub="logs">Logs</button><button role="tab" data-sub="about">About<span class="badge" id="s-upd"></span></button>
-    </div>
+    <div class="set-wrap">@@SETNAV@@<div class="set-main">
     <div class="subp" data-sub="bots">
+      <div class="cfg-slot" data-cfg="bots"></div>
       <div class="tiles" id="tiles"></div>
       <div class="panel">
         <div class="vhead"><h2>Bots &amp; services</h2><span class="small" id="botsum"></span><span class="sp"></span><span class="row" id="botbulk"></span></div>
@@ -332,15 +336,19 @@ BODY = r"""
       <details class="fold panel" id="aother"><summary id="aothers">Other bot events</summary><div id="aotherlist"></div></details>
     </div>
     <div class="subp" data-sub="conn">
+      <div class="cfg-slot" data-cfg="conn"></div>
       <p class="desc">Chat apps the bots are connected to, and the remote machine. Alias = the short label on chats, badges and Home; "Check every" = how often that bot looks for new messages. Saved on both computers.</p>
       <div class="cn-grid" id="connList"><div class="cdesc">loading...</div></div>
       <div class="small gx-stamp" id="connStamp"></div>
     </div>
     <div class="subp" data-sub="groups">
+      <div class="cfg-slot" data-cfg="groups"></div>
       <div id="grpView"><div class="cdesc">loading...</div></div>
+      <div id="grpOverview"><div class="panel"><div class="vhead"><h2>Who has what access</h2></div><div id="axGroups"><div class="cdesc">loading...</div></div></div></div>
       <div class="small gx-stamp" id="grpStamp"></div>
     </div>
     <div class="subp" data-sub="lease">
+      <div class="cfg-slot" data-cfg="lease"></div>
       <div class="panel" id="lease">
         <div class="vhead"><h2>Which computer runs the bots</h2><span class="sp"></span><span class="pill" id="lpill"><span class="dot"></span>&mdash;</span></div>
         <p class="desc" id="leasedesc"></p>
@@ -358,9 +366,10 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="keys">
+      <div class="cfg-slot" data-cfg="keys"></div>
       <div class="panel" id="themeP">
         <div class="vhead"><h2>Appearance</h2></div>
-        <p class="desc">Colours for every view except Home (Home keeps its own dark look). Stored on this device; open multiview chats follow at once.</p>
+        <p class="desc">Colours for every view. Home follows Light; with Dimmed or Neon it keeps its dark command-center look. Stored on this device; open multiview chats follow at once.</p>
         <div class="kopts" id="thOpts" role="radiogroup" aria-label="Theme">
           <label><input type="radio" name="thm" value="dimmed"> <span><b>Dimmed</b> <span class="hx-dim">(recommended)</span> soft dark grey, calm colours, easy on the eyes</span></label>
           <label><input type="radio" name="thm" value="light"> <span><b>Light</b> warm off-white, for daytime</span></label>
@@ -409,6 +418,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="sched">
+      <div class="cfg-slot" data-cfg="sched"></div>
       <div class="panel" id="schedP">
         <div class="vhead"><h2>Scheduled tasks</h2><span class="sp"></span><span class="small" id="schedTz"></span></div>
         <p class="desc">Each one starts a normal worker at its time (it shows in Chats; its questions land in Needs you and on Telegram). Runs on the active computer (laptop; the phone takes over when the laptop is down). A run missed while no computer was up starts once when one is (within 6 h). Pause applies on both computers.</p>
@@ -416,6 +426,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="know">
+      <div class="cfg-slot" data-cfg="know"></div>
       <div class="panel" id="knowP">
         <div class="vhead"><h2>Knowledge (learned lessons)</h2><span class="sp"></span><span class="small" id="knowCnt"></span></div>
         <p class="desc">Short rules learned from real work: workers add one when you or a teammate correct them, when they had to redo something, or when information was missed. Workspaces are kept apart: a workspace's lessons (incl. its Teams chats) only go to that workspace's workers; General is about the bots themselves. They never override the rules or the permission switches. Anything about permissions, prod writes, approvals, guards or secrets waits here as <b>proposed</b> until you approve it.</p>
@@ -433,6 +444,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="notif">
+      <div class="cfg-slot" data-cfg="notif"></div>
       <div class="panel" id="notifP">
         <div class="vhead"><h2>Notifications</h2><span class="sp"></span><span class="pill" id="npill"><span class="dot"></span>&mdash;</span></div>
         <p class="desc">A push on this device when something needs you: one per new ask, several within a minute become one, cleared or seen items never push. Only the computer that runs the bots sends. Red radar items (a login rejected, a bot down) push at most once a day.</p>
@@ -441,11 +453,15 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="replies">
+      <div class="cfg-slot" data-cfg="replies"></div>
+      <div class="panel"><div class="vhead"><h2>Who has what access</h2></div><div id="axPeople"><div class="cdesc">loading...</div></div></div>
+      <details class="man-fold" id="repFold"><summary>Reply switches (Google Chat) <small>(or ask Claude above)</small></summary>
       <div class="panel" id="replies">
         <div class="vhead"><h2>Who the Google Chat bot answers</h2></div>
         <p class="desc">DM: the bot answers that person in their DM with you. Spaces: only messages that @mention you. Applies at once.</p>
         <div id="rlist"></div>
       </div>
+      </details>
       <div class="panel" id="quietP" style="display:none">
         <div class="vhead"><h2>Night pause (phone)</h2><span class="sp"></span><span class="pill" id="qpill"><span class="dot"></span>off</span></div>
         <p class="desc">Stops phone services and idle Claude sessions in this window (your timezone) and brings them back after.</p>
@@ -453,16 +469,20 @@ BODY = r"""
           <span class="sp"></span><label class="row">enabled <button class="sw" id="qsw" role="switch" aria-label="Night pause enabled"></button></label></div>
       </div>
     </div>
-    <div class="subp" data-sub="workdirs">@@WDHTML@@</div>
-    <div class="subp" data-sub="safety">@@SAFETYHTML@@</div>
+    <div class="subp" data-sub="workdirs"><div class="cfg-slot" data-cfg="workdirs"></div>@@WDHTML@@</div>
+    <div class="subp" data-sub="safety"><div class="cfg-slot" data-cfg="safety"></div>@@SAFETYHTML@@</div>
+    <div class="subp" data-sub="stats"><div class="cfg-slot" data-cfg="stats"></div>@@STATSHTML@@</div>
     <div class="subp" data-sub="logs">
+      <div class="cfg-slot" data-cfg="logs"></div>
       <div class="panel">
         <div class="vhead"><h2>Logs</h2><span class="small" id="logwhat">last 100 lines</span><span class="sp"></span><button class="btn sm" id="logReload">Reload</button></div>
         <div class="lchips" id="logchips"></div>
         <pre class="log" id="logPre">Pick a service above.</pre>
       </div>
     </div>
-    <div class="subp" data-sub="about">@@UPDHTML@@
+    <div class="subp" data-sub="about">
+      <div class="cfg-slot" data-cfg="about"></div>@@UPDHTML@@
+      <details class="man-fold" id="brFold"><summary>Dashboard title <small>(or ask Claude above)</small></summary>
       <div class="panel">
         <div class="vhead"><h2>Dashboard title</h2></div>
         <p class="small">Shown top left, in the browser tab and as the installed app's name. Saved on both computers.</p>
@@ -473,6 +493,7 @@ BODY = r"""
         </div>
         <div style="margin-top:10px;display:flex;gap:8px"><button class="btn primary sm" id="brSave">Save</button><button class="btn ghost sm" id="brReset">Reset to default</button><span class="small" id="brMsg"></span></div>
       </div>
+      </details>
       <div class="panel">
         <div class="vhead"><h2>About AgentLord</h2></div>
         <p><b>AgentLord</b>: one dashboard for Claude workers that answer Google Chat, Teams and Telegram, with knowledge base, schedules, multiview and push.</p>
@@ -480,6 +501,7 @@ BODY = r"""
         <p class="small">Open source (Apache-2.0). Roadmap: docs/ROADMAP.md.</p>
       </div>
     </div>
+    </div></div>
     <div class="foot" id="foot"></div>
   </div>
 </section>
@@ -513,7 +535,7 @@ const $=id=>document.getElementById(id);
    [label, description, group] */
 const BOT_NAMES={
   // [label, what it does (1-2 plain sentences), group, connects (sources -> targets)]
-  'chat-orders':['Team Requests',"Watches the Google Chat DMs and spaces in people.json; turns each teammate ask into an ORDER worker (Claude) on the active computer and tracks it on the board.",'work','Google Chat (DMs, spaces, @mentions, PR links) → ORDER workers → replies in the same thread'],
+  'chat-orders':['GChat Requests',"Watches the Google Chat DMs and spaces in people.json; turns each teammate ask into an ORDER worker (Claude) on the active computer and tracks it on the board.",'work','Google Chat (DMs, spaces, @mentions, PR links) → ORDER workers → replies in the same thread'],
   'alert-watcher':['Alarm Triage',"Reads alarm cards posted in Chat, has Claude look into each one and posts a short verdict (urgent or not, and why).",'work','Chat alarm spaces → verdict in the alarm thread'],
   'teams-mediator':['Teams Requests',"Reads teammates' Microsoft Teams chats, hands each ask to that person's Claude session (on this computer by default, or on a remote machine if you set one up; their permission switches apply) and posts the replies back in Teams as you. Questions for you go to Telegram and Needs you.",'client','Microsoft Teams (DMs, group chats) → Claude worker → Teams'],
   'teams-keeper':['Teams Login Keeper',"Keeps the Microsoft Teams login signed in (msteams CLI). When Microsoft wants a real sign-in it opens the sign-in page and sends you the Authenticator number on Telegram and in Needs you.",'client','Microsoft Teams login → Telegram + Needs you'],
@@ -594,7 +616,7 @@ function go(v,keepChat){
   if(back){clFilter='all';}
   if(v==='needs'){sec='chats';clFilter='needs';}
   else if(v==='chats'){sec='chats';if(clFilter==='needs')clFilter='all';}
-  else if(['bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','logs','keys','about'].includes(v)){sec='settings';sub=v;}
+  else if(['bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','stats','logs','keys','about'].includes(v)){sec='settings';sub=v;}
   else if(v==='settings'){sec='settings';}
   else sec=v;
   view=sec==='settings'?sub:sec;
@@ -602,7 +624,7 @@ function go(v,keepChat){
   applyTheme();
   document.querySelectorAll('[data-go]').forEach(b=>{const g=b.dataset.go;
     b.classList.toggle('on',g===v||(g==='chats'&&sec==='chats'&&clFilter!=='needs'&&v!=='needs')||(g==='needs'&&sec==='chats'&&clFilter==='needs')||
-      (g==='settings'&&sec==='settings'&&(narrow.matches||sub!=='bots'))||(g==='bots'&&sec==='settings'&&sub==='bots'&&!narrow.matches));});
+      (g==='settings'&&sec==='settings'&&(narrow.matches||(sub!=='bots'&&sub!=='sched')))||(g==='bots'&&sec==='settings'&&sub==='bots'&&!narrow.matches)||(g==='sched'&&sec==='settings'&&sub==='sched'&&!narrow.matches));});
   document.querySelectorAll('.subtabs [data-sub]').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.sub===sub));});
   document.querySelectorAll('.subp').forEach(p=>p.classList.toggle('show',p.dataset.sub===sub));
   /* 2026-12-07: the bottom bar stays visible over an open chat on phones; Chats / For you there go back to the list */
@@ -621,6 +643,10 @@ function go(v,keepChat){
   if(sec==='settings'&&sub==='safety')safetyLoad();
   if(sec==='settings'&&sub==='workdirs')workdirsLoad();
   if(sec==='settings'&&sub==='about')updLoad(false);
+  if(sec==='settings'&&typeof setNavSync==='function')setNavSync();
+  if(sec==='settings'&&(sub==='replies'||sub==='groups')&&typeof axLoad==='function')axLoad();
+  if(sec==='settings'&&sub==='stats'&&typeof statsLoad==='function')statsLoad();
+  if(sec==='settings'&&typeof cfgBanner==='function')cfgBanner();
   if(typeof homeVis==='function')homeVis(sec==='home');
   if(typeof mvShow==='function')mvShow(sec==='multi');
 }
@@ -631,7 +657,6 @@ function setBadge(id,txt,red){const b=$(id);if(!b)return;b.textContent=txt==null
 @@ACTJS@@
 @@CHATJS@@
 @@SAFETYJS@@
-@@CLAUDECFGJS@@
 @@WDJS@@
 @@UPDJS@@
 /* New task: a request file that chat-orders picks up on the active host; the new chat opens at once */
@@ -886,7 +911,7 @@ function renderLogChips(){
   $('logchips').innerHTML=BOT_GROUPS.filter(g=>by[g[0]].length).map(([k,lab])=>'<div class="lgrp g-'+k+'"><span class="lgrp-n">'+lab+'</span>'+by[k].map(chip).join('')+'</div>').join('');
   $('logchips').querySelectorAll('button').forEach(b=>b.onclick=()=>loadLog(b.dataset.n));
 }
-/* 2026-12-07 ui2: default log = the last one picked, else Team Requests (chat-orders), else the first */
+/* 2026-12-07 ui2: default log = the last one picked, else GChat Requests (chat-orders), else the first */
 function logDefault(){let m='';try{m=localStorage.getItem('logSel')||'';}catch(e){}
   if(m&&logNames.includes(m))return m;
   return logNames.find(n=>(BOT_ALIAS[n]||n)==='chat-orders')||logNames[0];}
@@ -1070,12 +1095,23 @@ async function schedLoad(){
   $('schedTz').textContent='times in '+(d.tz||TZ_LABEL);
   const L=d.schedules||[];
   if(!L.length){$('schedList').innerHTML='<div class="small">No scheduled tasks. Add one in config/schedules.json.</div>';return;}
-  $('schedList').innerHTML=L.map(s=>{
+  /* active first (next run soonest, then most recent run), paused next, completed one-shots last under a collapsed
+     "Completed (N)" (open state kept across reloads) */
+  const lf=s=>s.last_fire||0,nx=s=>s.next||Infinity;
+  const top=L.filter(s=>!s.done&&s.enabled).sort((a,b)=>(nx(a)-nx(b))||(lf(b)-lf(a)))
+    .concat(L.filter(s=>!s.done&&!s.enabled).sort((a,b)=>lf(b)-lf(a)));
+  const comp=L.filter(s=>s.done).sort((a,b)=>lf(b)-lf(a));
+  $('schedList').innerHTML=top.map(schedCard).join('')+(comp.length?'<details class="sched-done" id="schedDone"'+(window.SCHED_DONE_OPEN?' open':'')+
+    ' style="margin-top:14px"><summary style="cursor:pointer"><b>Completed ('+comp.length+')</b> <span class="small">one-time tasks that already ran</span></summary>'+
+    comp.map(schedCard).join('')+'</details>':'');
+  const dd=$('schedDone');if(dd)dd.addEventListener('toggle',()=>{window.SCHED_DONE_OPEN=dd.open;});
+}
+function schedCard(s){
     const days=s.once?'once on '+schedEsc(s.date):s.days.length===7?'every day':s.days.join(', ');
     if(s.once&&!s.desc)s.desc='One-time schedule'+(s.teams?' for Teams ask '+s.teams+' (sent into its Teams session, revived if it ended)':'')+(s.source?', set from '+s.source:'')+'. Survives restarts and handovers.';
     const hist=(s.history||[]).slice().reverse().map(h=>'<li>'+schedWhen(h[0])+' &rarr; <a href="#" data-sched-open="'+schedEsc(h[1])+'">'+schedEsc(h[1])+'</a> <span class="small">('+schedEsc(h[2])+')</span></li>').join('');
     return '<div class="panel" style="margin:10px 0"><div class="vhead"><h3 style="margin:0">'+schedEsc(s.title)+'</h3><span class="sp"></span>'+
-      '<span class="pill"><span class="dot" style="background:'+(s.enabled?'var(--ok,#3fb950)':'var(--muted,#888)')+'"></span>'+(s.done?'completed':s.enabled?'active':'paused')+'</span></div>'+
+      '<span class="pill"><span class="dot" style="background:'+(s.enabled&&!s.done?'var(--ok,#3fb950)':'var(--muted,#888)')+'"></span>'+(s.done?'completed':s.enabled?'active':'paused')+'</span></div>'+
       (s.group?'<div class="small">'+schedEsc(s.group)+' &middot; runs on '+(s.host==='active'?'the active computer (laptop, phone when the laptop is down)':'the '+schedEsc(s.host))+'</div>':'')+
       '<p class="desc">'+schedEsc(s.desc)+'</p>'+
       '<div class="small">When: <b>'+schedEsc(s.time)+' '+TZ_LABEL+', '+days+'</b> &middot; next: <b>'+(s.enabled?schedWhen(s.next):'paused')+'</b> &middot; last: '+schedWhen(s.last_fire)+
@@ -1084,7 +1120,7 @@ async function schedLoad(){
       '<div class="row" style="margin-top:8px"><button class="btn primary sm" data-sched-run="'+schedEsc(s.id)+'">Run now</button>'+
       '<button class="btn sm'+(s.enabled?' warn':'')+'" data-sched-tog="'+schedEsc(s.id)+'" data-on="'+(s.enabled?0:1)+'">'+(s.enabled?'Pause':'Resume')+'</button></div>'+
       '<details style="margin-top:8px"><summary class="small">Task text the worker gets</summary><pre class="small" style="white-space:pre-wrap">'+schedEsc(s.text)+'</pre></details>'+
-      (hist?'<details><summary class="small">Recent runs</summary><ul class="small">'+hist+'</ul></details>':'')+'</div>';}).join('');
+      (hist?'<details><summary class="small">Recent runs</summary><ul class="small">'+hist+'</ul></details>':'')+'</div>';
 }
 document.addEventListener('click',async ev=>{
   const r=ev.target.closest('[data-sched-run]'),t=ev.target.closest('[data-sched-tog]'),o=ev.target.closest('[data-sched-open]');
@@ -1213,6 +1249,7 @@ if('serviceWorker' in navigator){
 }catch(e){}})();
 @@UI2JS@@
 @@MVJS@@
+@@SETJS@@
 </script>
 </body>
 </html>
@@ -1266,11 +1303,15 @@ def page(host, head_extra=""):
     _bw = brand.word_html(_b)
     TITLE = _b["title"]
     _bv = {"@@BR_T@@": html.escape(_b["title"], quote=True), "@@BR_S@@": html.escape(_b["sub"], quote=True), "@@BR_A@@": html.escape(_b["short"], quote=True)}
-    body = BODY.replace("@@HOMEHTML@@", home.HTML.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
+    _cfg_css, _cfg_js = claudecfg.assets()
+    _home = home.HTML.replace('<section class="hx-p hx-procs">', statsui.HOME_HTML.strip() + '\n      <section class="hx-p hx-procs">', 1)
+    body = BODY.replace("@@HOMEHTML@@", _home.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
         .replace("@@OPTJS@@", _opt_js()).replace("@@SINGLE@@", "1" if single else "").replace("@@HOSTNAME@@", html.escape(_socket.gethostname(), quote=True)) \
         .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS) \
-        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS).replace("@@CLAUDECFGJS@@", claudecfg.js()) \
-        .replace("@@UPDHTML@@", updatesui.HTML).replace("@@UPDJS@@", updatesui.JS)
+        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS) \
+        .replace("@@UPDHTML@@", updatesui.HTML).replace("@@UPDJS@@", updatesui.JS) \
+        .replace("@@SETNAV@@", settingsui.nav_html()).replace("@@STATSHTML@@", statsui.PAGE_HTML) \
+        .replace("@@SETJS@@", "const SUB_GRP=" + _json_mod.dumps(settingsui.sub_groups()) + ";\n" + _cfg_js + settingsui.JS + statsui.JS)
     bar = ('<div class="brandbar" data-go="home" role="button" tabindex="0" title="Home: @@TITLE@@">' + BRAND_MARK.replace("@@ID@@", "bm-%s") +
            '<span class="bword">' + _bw + '</span>'
            '<span class="hosttag"><span class="hd"></span>@@HOSTLABEL@@</span></div>')
@@ -1299,7 +1340,7 @@ def page(host, head_extra=""):
             + head_extra +
             '<title>%s &middot; %s</title>\n<style>' % (html.escape(TITLE), label)
             + CSS + activity.CSS + CSS_AFTER + chatui.CSS + MS_CSS + BRAND_CSS + GROUPS_CSS + '</style>\n<style id="skNeon">' + _nskin
-            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
+            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + _cfg_css + settingsui.CSS + statsui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
 
 
 # overrides for activity.CSS (it is included after CSS): readable card text, hierarchy, big tap targets

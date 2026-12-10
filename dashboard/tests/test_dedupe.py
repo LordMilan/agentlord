@@ -44,6 +44,12 @@ cases = {
   "different speakers stay": [
     {"kind": "msg", "id": "a", "t": 1000, "party": "owner", "src": "dashboard", "text": "ok"},
     {"kind": "msg", "id": "b", "t": 1001, "party": "teammate", "src": "Chat", "text": "ok"}],
+  "teammate follow-up + Chat copy (2026-12-10)": [
+    {"kind": "msg", "id": "c1", "t": 1000, "party": "teammate", "src": "Chat", "who": "Zed", "text": "and the prod one?"},
+    {"kind": "msg", "id": "u1", "t": 1040, "party": "teammate", "src": "chat-orders", "who": "Zed", "text": "and the prod one?", "instr": "Follow-up from Zed:..."}],
+  "teammate same text twice in Chat stays": [
+    {"kind": "msg", "id": "c1", "t": 1000, "party": "teammate", "src": "Chat", "text": "ok"},
+    {"kind": "msg", "id": "c2", "t": 1100, "party": "teammate", "src": "Chat", "text": "ok"}],
 }
 prog = src + "\nconst C=" + json.dumps(cases) + ";const r={};for(const k in C)r[k]=dedupeMsgs(C[k]);console.log(JSON.stringify(r));"
 # node from PATH, else the newest nvm install; without node the browser half is skipped (server half still ran)
@@ -59,4 +65,7 @@ cb = r["chat+session bot post"]
 check(len(cb) == 1 and cb[0]["src"] == "Chat" and cb[0]["both"], cb)
 check(len(r["same text 5 min apart stays twice"]) == 2, "5 min apart")
 check(len(r["different speakers stay"]) == 2, "speakers")
+tf = r["teammate follow-up + Chat copy (2026-12-10)"]
+check(len(tf) == 1 and tf[0]["src"] == "Chat" and tf[0]["instr"] and tf[0]["both"], tf)
+check(len(r["teammate same text twice in Chat stays"]) == 2, "teammate twice")
 print("dedupe tests: %d/%d ok" % (ok, ok))

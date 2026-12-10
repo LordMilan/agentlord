@@ -6,13 +6,10 @@ Data: GET /api/safety (core/safety.py view()); actions safety_set / safety_test 
 
 HTML = r"""
       <p class="desc">How workers run. <b>Applies to workers started after you save</b>; running ones keep what they started with (hard limits are read live by the guard). Saved on both computers. Defaults: workers <b>ask permission</b> (teammates and the remote machine in Ask mode, your own sessions in Accept edits), no sandbox, no limits.</p>
-      <div class="panel sf-ai ask-claude">
-        <div class="vhead"><h2>Tell Claude what you want</h2></div>
-        <p class="desc">Describe it in plain words; Claude asks anything unclear, sets the profiles up, tests the sandbox and shows you the result before you rely on it.</p>
-        <textarea id="sfAiText" rows="3" maxlength="4000" placeholder="e.g. Teammates' workers should only see ~/work, never ~/.secrets or my SSH keys, must ask before any change, and can never run terraform destroy or delete storage buckets."></textarea>
-        <div class="row" style="gap:6px;margin-top:8px"><button class="btn primary sm" id="sfAiGo">Set it up with Claude</button><span class="small">opens as a chat; nothing changes until Claude saves it here</span></div>
-      </div>
+      <div id="sfSum"></div>
+      <details class="man-fold" id="sfFold"><summary>Edit the profiles by hand <small>(or ask Claude above)</small></summary>
       <div id="sfList"><div class="cdesc">loading...</div></div>
+      </details>
       <div class="panel" id="sfGateP">
         <div class="vhead"><h2>Open the limits for one session</h2></div>
         <p class="desc">Lets one worker through its hard limits for its profile's gate minutes (this computer only). Only this dashboard can open a gate; a worker that tries to touch it is blocked.</p>
@@ -22,22 +19,6 @@ HTML = r"""
 """
 
 JS = r"""
-/* Claude-first: "write what you want and Claude configures it" (a worker that interviews you, then saves through
-   the dashboard's own safety_set action so both computers get it) */
-document.addEventListener('click',async e=>{const b=e.target.closest('#sfAiGo');if(!b)return;
-  const t=($('sfAiText').value||'').trim(); if(!t){toast('Describe what you want first');$('sfAiText').focus();return;}
-  b.disabled=true; const o=location.origin;
-  const text='Configure worker safety on this dashboard (Settings > Safety) for me. What I want:\n\n'+t+'\n\n'+
-   'How: read the current settings with `curl -s -H "X-Dash: 1" '+o+'/api/safety` and the design in core/safety.py of the dashboard\'s repo folder '+
-   '(profiles owner / teammate / remote; permission bypass|acceptEdits|default|plan; sandbox on/off; folders rw/ro/hidden; limits [{pattern, reason, kind command|path}]; gate_minutes). '+
-   'If anything is unclear (which profile, which folders, how strict), ask me with the AskUserQuestion tool (arrow-key options, short descriptions). '+
-   'Then show me the exact change (a short table per profile) and save it ONLY through the dashboard so both computers get it: '+
-   'POST '+o+'/api/action with header "X-Dash: 1" and JSON {"action":"safety_set","profile":"<name>","data":{...full profile...}}. '+
-   'Then run the sandbox test ({"action":"safety_test","profile":"<name>"}) and check each hard limit regex against 2 sample commands that must be blocked and 2 that must pass. '+
-   'Warn me about anything risky (e.g. a key file inside a read-write folder, secrets in the environment). Never print secret values. Finish with a 3-line summary.';
-  try{const j=await post({action:'worker_request',label:'Safety setup',text});
-    if(j.ok&&j.name){toast('Started');$('sfAiText').value='';chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
-  catch(x){toast(''+x);} b.disabled=false;});
 
 /* Settings > Safety (core/safety.py; GET /api/safety, actions safety_set / safety_test / safety_gate) */
 const SF={d:null,lim:{},rep:{}};
