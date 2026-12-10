@@ -157,7 +157,42 @@ def unit_states():
     res = {}
     for b in blocks:
         res[b.get("Id", "").replace(".service", "")] = b
+    for name, b in script_states().items():  # no systemd unit running it: scripts/agentlord.sh may run it
+        cur = res.get(name) or {}
+        if cur.get("ActiveState") != "active":
+            res[name] = dict(cur, **b)
     return res
+
+
+# scripts/agentlord.sh (no systemd): unit -> its pid file name in run/pids/
+SCRIPT_PIDS = {"bot-dashboard": "dashboard", "bot-gchat": "gchat-bridge", "bot-chat-orders": "chat-orders",
+               "bot-teams-requests": "teams-requests", "bot-teams": "teams-keeper", "bot-telegram": "telegram"}
+SCRIPT_FILES = {"dashboard": "laptop_server.py", "gchat-bridge": "gchat_bridge.py", "chat-orders": "chat_orders.py",
+                "teams-requests": "teams_mediator.py", "teams-keeper": "teams_keeper.py",
+                "telegram": "telegram_bridge.py"}
+
+
+def script_states():
+    """Bots started by scripts/agentlord.sh, shown like running units (pid file + the pid really runs that script);
+    bot-tmux = the KEEPER tmux session that script starts."""
+    out = {}
+    for unit, pn in SCRIPT_PIDS.items():
+        try:
+            with open(os.path.join(RUN, "pids", pn + ".pid")) as f:
+                pid = int(f.read().strip())
+            args = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True,
+                                  timeout=5).stdout  # ps, not /proc: macOS has no /proc
+            ok = SCRIPT_FILES[pn] in args
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            continue
+        if ok:
+            out[unit] = {"Id": unit + ".service", "ActiveState": "active", "SubState": "running (scripts/agentlord.sh)",
+                         "MainPID": str(pid), "LoadState": "loaded", "UnitFileState": "agentlord.sh"}
+    if os.path.isdir(os.path.join(RUN, "pids")) and \
+            subprocess.run(["tmux", "has-session", "-t", "=KEEPER"], capture_output=True).returncode == 0:
+        out["bot-tmux"] = {"Id": "bot-tmux.service", "ActiveState": "active", "SubState": "running (KEEPER session)",
+                           "LoadState": "loaded", "UnitFileState": "agentlord.sh"}
+    return out
 
 
 def marker(name):

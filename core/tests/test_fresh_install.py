@@ -160,6 +160,27 @@ class TokenFromEnvSecret(Copy):
         self.assertNotIn("sk-fake-xyz", r.stdout)
 
 
+class ScriptStates(unittest.TestCase):
+    def test_pid_file_of_a_running_script_counts_as_active(self):
+        sys.path.insert(0, os.path.join(ROOT, "dashboard"))
+        import laptop_server as ls
+        t = tempfile.mkdtemp(prefix="script-states-")
+        try:
+            os.makedirs(os.path.join(t, "pids"))
+            p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "gchat_bridge.py"])
+            with open(os.path.join(t, "pids", "gchat-bridge.pid"), "w") as f:
+                f.write(str(p.pid))
+            with open(os.path.join(t, "pids", "chat-orders.pid"), "w") as f:
+                f.write(str(p.pid))  # a pid that runs something else: not counted
+            with mock.patch.object(ls, "RUN", t):
+                st = ls.script_states()
+            p.kill()
+            self.assertEqual(st["bot-gchat"]["ActiveState"], "active")
+            self.assertNotIn("bot-chat-orders", st)
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+
 class PrivacyScope(unittest.TestCase):
     def test_ignored_files_do_not_count(self):
         t = tempfile.mkdtemp(prefix="privacy-scope-")
