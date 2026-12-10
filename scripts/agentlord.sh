@@ -4,6 +4,7 @@
 #   scripts/agentlord.sh stop      stops what this script started (pid files in run/pids/)
 #   scripts/agentlord.sh status    what runs, with the log of each in run/<name>.out
 #   scripts/agentlord.sh restart
+#   ... start --port 8975         dashboard on another port (remembered in run/dash-port for later starts)
 # Env: DASH_PORT (dashboard port, default 8899). A Claude token in config/env.secret (CLAUDE_CODE_OAUTH_TOKEN) is
 # loaded by the bots themselves (core/config.py) and by every worker (scripts/claude-env.sh); it is never printed.
 # With systemd --user units installed (deploy/laptop/systemd), use systemctl instead: this script refuses to start
@@ -12,6 +13,13 @@ set -u
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 cd "$ROOT" || exit 1
 P="$ROOT/run/pids"; mkdir -p "$P"
+CMD=${1:-}; shift || true
+if [ "${1:-}" = "--port" ] && [ -n "${2:-}" ]; then
+  case "$2" in *[!0-9]*) echo "bad port"; exit 2 ;; esac
+  echo "$2" >"$ROOT/run/dash-port"
+fi
+[ -z "${DASH_PORT:-}" ] && [ -f "$ROOT/run/dash-port" ] && DASH_PORT=$(cat "$ROOT/run/dash-port")
+[ -n "${DASH_PORT:-}" ] && export DASH_PORT
 
 wanted() {  # name script, one per line: the dashboard + the bots of the connectors that are on
   echo "dashboard dashboard/laptop_server.py"
@@ -69,7 +77,7 @@ status() {
   done
 }
 
-case "${1:-}" in
+case "$CMD" in
   start) start ;;
   stop) stop ;;
   restart) stop; sleep 1; start ;;

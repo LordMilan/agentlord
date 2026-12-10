@@ -75,10 +75,9 @@ each Claude config folder is logged in.
 
 **Which Claude config folder is in use, and is it logged in?** Workers run as background processes that do not
 inherit your terminal's environment, so the folder must be written down (a worker started with the wrong folder has
-no login). Find the folder THIS Claude session uses: `echo $CLAUDE_CONFIG_DIR` (empty = Claude's default
-`~/.claude`). Confirm it has a login with `claude auth status` (with `CLAUDE_CONFIG_DIR=<folder>` in front when it is
-not the default; `"loggedIn": true`, spends no tokens). On macOS the login lives in the Keychain, so trust this
-command rather than looking for a credentials file.
+no login). `setup.py check` prints the folder THIS Claude session uses ("Claude folder of this session"), the
+detected timezone, whether msteams is signed in, and whether each folder has a login (it uses `claude auth status`,
+which spends no tokens and also sees the macOS Keychain). Do not run extra commands to find these out.
 
 **Token login** (`claude setup-token`, or an API key): the person pastes it into `config/env.secret` as
 `CLAUDE_CODE_OAUTH_TOKEN=...` (or `ANTHROPIC_API_KEY=...`) themselves, then `chmod 600 config/env.secret`. The
@@ -136,8 +135,10 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    Already signed in (a token file from an earlier setup)? `python3 scripts/setup.py gchat-cred <path>` copies it into
    `config/local/` (mode 600) and points `people.json` at it.
 3. **Their own notes space** (a space with only them in it; `cc <task>` there reaches their own Claude session, and
-   the answer comes back in the thread): `python3 scripts/setup.py gchat-notes --create "Claude notes"`, or
-   `--space spaces/...` for an existing one. This also records their Chat user id.
+   the answer comes back in the thread). Ask first: use an existing space that has only them in it
+   (`python3 scripts/setup.py gchat-notes --space spaces/...`), or create one. Creating a space is a change in
+   their Google account, so only after they say yes: `python3 scripts/setup.py gchat-notes --create "Claude notes"
+   --yes` (without `--yes` it only explains). Either way it also records their Chat user id.
 4. Which spaces and which people's DMs should become tasks? `python3 scripts/setup.py gchat-spaces` lists them; let
    them pick (multiSelect). Teammates go into `config/people.json`. None is fine (notes space only).
 5. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
@@ -189,7 +190,7 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 ### Round 4: workspaces, rules and safety
 
 1. One workspace per connector by default (work = Google Chat, client = Teams). Ask if they want different names.
-2. For each workspace: working folder for workers, and 3-6 rules in plain words (e.g. "ask me before any production
+2. For each workspace: working folder for workers (create it with `python3 scripts/setup.py folder <path>`), and 3-6 rules in plain words (e.g. "ask me before any production
    change", "never delete data", "reply in the asker's thread"). Write `config/workspaces.json` + `config/rules/<ws>.md`.
 3. **Worker safety** (explain the trade-off):
    - Permission mode for teammates' tasks: ask every time (safest, the default), accept edits, or skip permissions (fastest,
@@ -219,8 +220,9 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 
 ### Round 6: start and verify
 
-1. Start everything: the services, or `scripts/agentlord.sh start` (dashboard + bots), and open http://localhost:8899
-   (or the `DASH_PORT` you chose). On one computer without a phone nothing else is needed: there is no lease to set up
+1. Start everything: the services, or `scripts/agentlord.sh start` (dashboard + bots; another port:
+   `scripts/agentlord.sh start --port 8975`, remembered for later starts), and open http://localhost:8899 (or that
+   port). On one computer without a phone nothing else is needed: there is no lease to set up
    (`bot-host init` is only for the phone module).
 2. Check `/api/status` and Settings > Connections: every chosen connector shows Connected; Remote machine "Test
    connection" passes.

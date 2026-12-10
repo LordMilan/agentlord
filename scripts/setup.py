@@ -13,10 +13,11 @@ Every subcommand only reads, or writes your own gitignored files under config/. 
   python3 scripts/setup.py gchat-cred <path to the Google OAuth file>   copy it to config/local/google-owner.json
                                                                        (mode 600) and point people.json at it
   python3 scripts/setup.py gchat-spaces                list your Google Chat spaces (name, type, id)
-  python3 scripts/setup.py gchat-notes [--create "Claude notes"] [--space spaces/...]
+  python3 scripts/setup.py gchat-notes [--create "Claude notes" --yes] [--space spaces/...]
                                                        use (or create) a space with only you as your notes space:
                                                        sets people.json chat_orders.notes_space + owner.user
   python3 scripts/setup.py teams-chats                 list your Teams chats with ids (+ your own notes chat)
+  python3 scripts/setup.py folder ~/agentlord-work     create a worker folder (inside your home folder)
   python3 scripts/setup.py telegram-pair               new TELEGRAM_PAIR_CODE in config/env.secret (prints the code
                                                        to send to your bot once; never prints the other secrets)
   python3 scripts/setup.py secrets                     which keys config/env.secret has (names only, never values)
@@ -63,8 +64,19 @@ def _write(name, data):
     print("wrote", os.path.relpath(path, ROOT))
 
 
+# people.json starts EMPTY: people.example.json holds fictional teammates and spaces that must never end up in a
+# real config (seen 2026-12-10: an example teammate was copied into a fresh install).
+SKELETON = {"people": {"owner": {}, "people": {},
+                       "chat_orders": {"spaces": {}, "senders": [], "dms": [], "notes_space": "", "ignore_words": []}}}
+
+
 def _user(name):
-    return _read(os.path.join(CONF, name + ".json"), None) or _example(name)
+    d = _read(os.path.join(CONF, name + ".json"), None)
+    if d:
+        return d
+    if name in SKELETON:
+        return json.loads(json.dumps(SKELETON[name]))
+    return _example(name)
 
 
 def _run(argv, timeout=20):
@@ -101,6 +113,15 @@ def cmd_check(a):
     ms = shutil.which("msteams") or (os.path.expanduser("~/.local/bin/msteams")
                                      if os.path.exists(os.path.expanduser("~/.local/bin/msteams")) else None)
     row("msteams (Teams)", bool(ms), ms or "not installed", False)
+    if ms:
+        rc, out = _run([ms, "status", "--json"], 60)
+        try:
+            j = json.loads(out)
+            signed = bool(j.get("success") and ((j.get("messaging") or {}).get("available")
+                                                or (j.get("session") or {}).get("exists")))
+        except ValueError:
+            signed = False
+        row("Teams sign-in", signed, "signed in" if signed else "not signed in (msteams login)", False)
     port = int(os.environ.get("DASH_PORT") or 8899)
     s = socket.socket()
     busy = s.connect_ex(("127.0.0.1", port)) == 0
@@ -118,6 +139,9 @@ def cmd_check(a):
     for n in ("owner", "brand", "connections", "people"):
         row("config/%s.json" % n, os.path.exists(os.path.join(CONF, n + ".json")), "present" if
             os.path.exists(os.path.join(CONF, n + ".json")) else "not yet", False)
+    cc = os.environ.get("CLAUDE_CONFIG_DIR") or ""
+    row("Claude folder of this session", True, cc or "~/.claude (Claude's default; CLAUDE_CONFIG_DIR not set)")
+    row("timezone (detected)", True, _tz())
     row("OS", True, "%s %s" % (platform.system(), platform.release()))
     w = max(len(r[1]) for r in rows)
     for st, what, detail in rows:
@@ -241,6 +265,10 @@ def _humans(g, space):
 
 def cmd_gchat_notes(a):
     g = _gchat()
+    if a.create and not a.yes:
+        print("This would CREATE a new Google Chat space %r with only you in it. Ask the person first; if they say "
+              "yes, run again with --yes (or pick an existing one-person space with --space spaces/...)." % a.create)
+        return 3
     if a.create:
         s = g.api("POST", "spaces:setup", {"space": {"spaceType": "SPACE", "displayName": a.create}})
         space = s["name"]
@@ -284,6 +312,17 @@ def cmd_teams_chats(a):
         return 0
     print("could not list chats (try: msteams login)")
     return 1
+
+
+def cmd_folder(a):
+    """Create a worker folder (e.g. ~/agentlord-work) inside the home folder."""
+    p = os.path.abspath(os.path.expanduser(a.path))
+    home = os.path.expanduser("~")
+    if not p.startswith(home + os.sep):
+        print("only folders inside your home folder:", p)
+        return 1
+    os.makedirs(p, exist_ok=True)
+    print("folder ready:", p)
 
 
 def cmd_telegram_pair(a):
@@ -331,9 +370,12 @@ def main():
     sp.add_parser("gchat-spaces")
     x = sp.add_parser("gchat-notes")
     x.add_argument("--create")
+    x.add_argument("--yes", action="store_true", help="the person agreed to create the space")
     x.add_argument("--space")
     sp.add_parser("teams-chats")
     sp.add_parser("telegram-pair")
+    x = sp.add_parser("folder")
+    x.add_argument("path")
     sp.add_parser("secrets")
     a = p.parse_args()
     return globals()["cmd_" + a.cmd.replace("-", "_")](a) or 0

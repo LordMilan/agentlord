@@ -105,6 +105,31 @@ class SetupSteps(Copy):
         self.assertEqual(os.stat(sec).st_mode & 0o777, 0o600)
 
 
+class SetupSafety(Copy):
+    def test_people_starts_empty_not_from_example(self):
+        src = os.path.join(self.tmp, "cred.json")
+        with open(src, "w") as f:
+            json.dump({"token": "fake"}, f)
+        self.run_("gchat-cred", src)
+        p = self.j("people")
+        self.assertEqual(p["people"], {})
+        self.assertEqual(p["chat_orders"]["spaces"], {})
+        self.assertEqual(p["chat_orders"]["senders"], [])
+
+    def test_create_space_needs_yes(self):
+        r = self.run_("gchat-notes", "--create", "Claude notes")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("--yes", r.stdout)
+
+    def test_folder_only_inside_home(self):
+        self.assertEqual(self.run_("folder", "/etc/agentlord-x").returncode, 1)
+
+    def test_check_prints_folder_and_timezone(self):
+        out = self.run_("check").stdout
+        self.assertIn("Claude folder of this session", out)
+        self.assertIn("timezone (detected)", out)
+
+
 class TokenFromEnvSecret(Copy):
     def setUp(self):
         super().setUp()
