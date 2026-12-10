@@ -1466,8 +1466,9 @@ class Handler(BaseHTTPRequestHandler):
                 # 2026-12-02 attn: the owner's answer from the Needs-you card, typed into that Claude session
                 sname = str(body.get("name", ""))
                 key = body.get("key")
-                ok2, msg = activity.send_to_session(act_cfg(), sname, text=body.get("text"), key=key, ask=body.get("ask"))
-                what = "answered a question" if body.get("ask") else ("key " + str(key)) if key is not None else ("text: " + " ".join(str(body.get("text") or "").split())[:100])
+                ok2, msg = activity.send_to_session(act_cfg(), sname, text=body.get("text"), key=key, ask=body.get("ask"),
+                                                   stuck_choice=body.get("stuck") if isinstance(body.get("stuck"), dict) else None)
+                what = "answered a question" if body.get("ask") else ("stuck screen: " + str((body.get("stuck") or {}).get("label") or "typed answer")[:60]) if isinstance(body.get("stuck"), dict) else ("key " + str(key)) if key is not None else ("text: " + " ".join(str(body.get("text") or "").split())[:100])
                 record(sname, ("sent " if ok2 else "send FAILED ") + what + ("" if ok2 else " (" + msg[:80] + ")"),
                        "dashboard reply")
                 self._json({"ok": ok2, "msg": msg})

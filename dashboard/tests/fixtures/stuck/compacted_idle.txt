@@ -1,0 +1,10 @@
+● All done: the PR is open and the checks pass.
+
+✻ Cooked for 2m 1s · done 9:19 PM
+
+● Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in settings.json
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

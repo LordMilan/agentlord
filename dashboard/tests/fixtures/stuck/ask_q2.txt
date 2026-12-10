@@ -1,0 +1,40 @@
+
+
+❯ Run this exact bash command: date > stamp.txt && cat stamp.txt
+
+● Bash(date > stamp.txt && cat stamp.txt)
+  ⎿  Thu Dec 10 19:56:31 +0545 2026
+
+● The command ran and wrote the timestamp to stamp.txt in the working directory:
+
+  Thu Dec 10 19:56:31 +0545 2026
+
+✻ Brewed for 2s · done 7:56 PM
+
+❯ Use the Edit tool to change hello to goodbye in notes.txt
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(notes.txt)
+  ⎿  Rejected update to notes.txt
+      1 -hello
+      1 +goodbye
+
+❯ Use the AskUserQuestion tool to ask me two questions: which color (red, blue, green; single select) and which fruits
+  (apple, pear, plum; multi select). Do nothing else.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color ✔   Fruits   Submit
+
+  Which fruits do you want?
+  ❯ 1. [ ] Apple
+           Choose apple
+    2. [ ] Pear
+           Choose pear
+    3. [ ] Plum
+           Choose plum
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel
+

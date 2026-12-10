@@ -16,6 +16,7 @@ import shlex
 import os
 import re
 import subprocess
+import stuck  # 2026-12-10: any interactive screen a worker waits on (dashboard/stuck.py)
 import sys
 import time
 import threading
@@ -454,7 +455,15 @@ def parse_pane(text):
     res["busy"] = pane_state(text)["fg"]  # 2026-12-05: status area/footer only, not any quoted "esc to interrupt"
     res["claude"] = res["busy"] or "bypass permissions" in joined or "? for shortcuts" in joined or \
         any(l.startswith("●") for l in lines) or any(l.lstrip().startswith("❯") for l in lines)
-    if _dialog(lines[-25:]) and not res["busy"]:
+    st = stuck.detect(text)  # 2026-12-10: every stuck screen (permission, trust, login, limits, pickers ...)
+    if st and not res["busy"]:
+        res.update(dialog=True, stuck=st, src="dialog", ask=True, claude=True,
+                   question=st["title"] + (((" " if st["title"][-1:] in "?:" else ": ") + " ".join(st["text"].split())[:220])
+                                             if st["text"] else "") +
+                   ((" [" + " / ".join(o["label"][:40] for o in st["options"][:4]) + "]") if st["options"] else ""),
+                   options=[o["key"] for o in st["options"] if re.fullmatch(r"[1-9]", str(o.get("key") or ""))])
+    elif _dialog(lines[-25:]) and not res["busy"] and stuck._box([stuck.strip(l).rstrip() for l in lines[-70:]]) is None:
+        # (2026-12-10: a dialog replaces the input box; with the box on screen the words are only quoted in a message)
         res["dialog"] = True
         q = [l.strip() for l in lines[-25:] if l.strip().endswith("?") and not l.lstrip().startswith("❯")]
         opts = [l.strip().lstrip("❯").strip() for l in lines[-25:] if re.match(r"^\s*❯?\s*\d+\.\s", l)]
@@ -646,7 +655,78 @@ def slash_command(cfg, name, target, cmd):
     return True, "screen:\n" + snap + ("\n\n(panel closed again, the chat is usable)" if panel else "")
 
 
-def send_to_session(cfg, name, text=None, key=None, ask=None):
+def answer_stuck(cfg, name, choice):
+    """2026-12-10: answer the stuck screen a worker shows. choice = {label} (one of the card's buttons) or {text} (free
+    text). The screen is read AGAIN here and the keys come from this fresh read, never from the browser, so a stale
+    card can only fail ("the screen changed"), never press a key into something else."""
+    target = "=" + name + ":"
+    st = stuck.detect(_capture(cfg, name, 60))
+    if not st:
+        return False, "Claude is not waiting on a screen any more (it already changed)"
+    if choice.get("sig") and choice["sig"] != st["sig"]:
+        # same kind and the option still there = the same question redrawn (cursor moved, spinner): fine
+        if choice.get("kind") and choice["kind"] != st["kind"]:
+            return False, "the screen changed: look at the new one"
+
+    def keys(seq):
+        if not stuck.valid_keys(seq):
+            return False
+        for t in str(seq).split():
+            _tmux(cfg, "send-keys", "-t", target, t)
+            time.sleep(0.18)
+        return True
+
+    def typed(line):
+        _tmux(cfg, "send-keys", "-t", target, "C-u")
+        _tmux(cfg, "send-keys", "-t", target, "-l", line)
+        time.sleep(0.3)
+        _tmux(cfg, "send-keys", "-t", target, "Enter")
+    lab, txt = choice.get("label"), " ".join(str(choice.get("text") or "").split())
+    if lab is not None:
+        o = next((x for x in st["options"] if x["label"] == lab), None)
+        if not o:
+            return False, "that option is not on the screen any more"
+        if o.get("text"):
+            if o["text"] not in stuck.TEXTS:
+                return False, "bad option"
+            typed(o["text"])
+            what = "typed " + o["text"]
+        elif not keys(o.get("key")):
+            return False, "bad key"
+        else:
+            what = "picked \"%s\" (%s)" % (lab[:60], o["key"])
+    elif txt:
+        if not st.get("free_text"):
+            return False, "this screen takes no typed answer"
+        if len(txt) > 3000:
+            return False, "too long (max 3000 chars)"
+        mode = (st.get("free") or {}).get("mode")
+        if mode == "row":
+            if not keys((st["free"] or {}).get("key")):
+                return False, "bad key"
+            time.sleep(0.4)
+            _tmux(cfg, "send-keys", "-t", target, "-l", txt)
+            time.sleep(0.3)
+            _tmux(cfg, "send-keys", "-t", target, "Enter")
+            what = "typed an answer"
+        elif mode == "esc":  # permission: say no, then tell Claude what to do instead (a normal message)
+            _tmux(cfg, "send-keys", "-t", target, "Escape")
+            time.sleep(1.2)
+            return send_to_session(cfg, name, text=txt)
+        else:
+            return send_to_session(cfg, name, text=txt)
+    else:
+        return False, "nothing to send"
+    mark_answered(name)
+    for _ in range(6):  # tell the page when the screen moved on
+        time.sleep(0.5)
+        now = stuck.detect(_capture(cfg, name, 60))
+        if not now or now["sig"] != st["sig"]:
+            return True, what
+    return True, what + " (the screen still shows the same question: check it)"
+
+
+def send_to_session(cfg, name, text=None, key=None, ask=None, stuck_choice=None):
     """Type the owner's answer into a Claude session the same way bridge.submit does (text, Enter, then keep
     pressing Enter while the box still holds it or a "[Pasted text" box, up to 60 s). key = one menu digit."""
     if str(name).startswith("LOGIN-TEAMS-"):  # 2026-12-08: OK on the Teams login item = start the sign-in now
@@ -665,6 +745,8 @@ def send_to_session(cfg, name, text=None, key=None, ask=None):
         return False, name + " is not running on this host"
     if ask:  # 2026-12-10 interview mode
         return answer_ask(cfg, name, ask)
+    if stuck_choice:  # 2026-12-10 stuck-screen card
+        return answer_stuck(cfg, name, stuck_choice)
     target = "=" + name + ":"
     if key in ("Undo", "Interrupt"):  # 2026-12-08: Undo = take back the message just sent (interrupt, clear the box
         # Claude refills, hide it); Interrupt = stop Claude before a new message (Ctrl + Enter): same, nothing hidden
@@ -965,6 +1047,39 @@ def teams_login(cfg):
     return d
 
 
+def teams_login_state(name):
+    """2026-12-10 ("I clicked it and nothing happened"): the live sign-in step for the LOGIN-TEAMS-<since> card,
+    straight from run/teams-login.json (also once it is ok again, which teams_login() hides).
+    -> {phase: waiting|starting|page|approve|checking|signed_in|failed|old, label, number}"""
+    try:
+        d = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run", "teams-login.json")))
+    except Exception:
+        return {"phase": "old", "label": ""}
+    since = int(d.get("since") or 0)
+    step = str(d.get("step") or "")
+    mine = name == "LOGIN-TEAMS-%d" % since
+    if d.get("state") == "ok":
+        if int(d.get("ok_since") or d.get("t") or 0) >= since - 5:
+            return {"phase": "signed_in", "label": "Signed in \u2713"}
+        return {"phase": "old", "label": "Teams is signed in."}
+    if not mine:
+        return {"phase": "old", "label": "This request is old; a newer one is in Waiting for you."}
+    if step.startswith("waiting for you:"):
+        w = step[len("waiting for you:"):].strip()
+        m = re.search(r"did not stick(?:\s*\(([^)]*)\))?|page timed out", w)
+        if m:
+            why = m.group(1) or ("the page timed out" if "timed out" in w else "status still signed out")
+            return {"phase": "failed", "label": "Didn't stick: " + why}
+        return {"phase": "waiting", "label": w}
+    if d.get("number"):
+        return {"phase": "approve", "label": "Approve %s in Authenticator" % d["number"], "number": d["number"]}
+    if step == "signed in":
+        return {"phase": "checking", "label": "Signed in on the page, checking it sticks\u2026"}
+    if step in ("", "starting", "sign-in page starting"):
+        return {"phase": "starting", "label": "Starting sign-in\u2026"}
+    return {"phase": "page", "label": "Sign-in page open" + ((": " + step) if step not in ("waiting",) else "")}
+
+
 def login_chat(cfg, name):
     tl = teams_login(cfg) or {}
     if not tl or "LOGIN-TEAMS-%d" % int(tl.get("since") or 0) != name:
@@ -989,6 +1104,7 @@ def login_chat(cfg, name):
             ({"label": "Send a new sign-in request", "hint": "Approve %s in Authenticator." % tl["number"]} if tl.get("number") else None)
     return {"name": name, "host": cfg.get("host") or "", "live": False, "busy": False, "dialog": None, "transcript": False, "ts": time.time(),
             "order": None, "hint": "", "reset": True, "more": False, "alarm": True, "login_action": act,
+            "login_state": teams_login_state(name),
             "items": [{"id": name + ".0", "t": int(tl.get("t") or time.time()), "role": "note", "party": "system",
                        "src": "login", "label": "Teams Login Keeper", "text": txt}]}
 
@@ -1384,7 +1500,8 @@ def build(cfg):
             w["answered"] = True
         if nd:
             w.update(status="needs you", question=q, context=ctx, src=src,
-                     options=(att.get(w["name"]) or {}).get("options") or [])
+                     options=(att.get(w["name"]) or {}).get("options") or [],
+                     stuck=(att.get(w["name"]) or {}).get("stuck") if src == "dialog" else None)
             needs.append(w["name"])
         elif w["status"] == "idle" and b and b.get("status") == "done":
             w["status"] = "done"
@@ -1397,7 +1514,8 @@ def build(cfg):
         if nd and not _replied(name, q, mine, elive) and not is_dismissed(name, dis, elive) and not q_dismissed(name, q, dq):
             c = _card(cfg, name, {}, "needs you", elive, now, host, mine.get(name))
             c.update(kind="session", who=_own(), short=_own() + " · " + name, ask="", did="", question=q, context=ctx,
-                     src=src, options=info.get("options") or [], t=elive[name])
+                     src=src, options=info.get("options") or [], stuck=info.get("stuck") if src == "dialog" else None,
+                     t=elive[name])
             workers.append(c)
             needs.append(name)
     for w in workers:  # 2026-12-04: the worker's last reply (cached per activity stamp)
@@ -2706,6 +2824,8 @@ def _chat_raw(cfg, name, after=None, limit=80):
         out["hint"] = hint
         if info.get("dialog"):
             out["dialog"] = {"question": info["question"], "options": info.get("options") or []}
+        if info.get("stuck"):
+            out["stuck"] = info["stuck"]
         if "to navigate" in "\n".join(_capture(cfg, name, 12).splitlines()[-12:]):
             out["ask"] = pending_ask(path)
         if not path:
@@ -3147,6 +3267,7 @@ function cvCard(w){
   if(st==='starting')h+='<span class="cdesc">starting a worker...</span>';
   else if(!w.live)h+=w.kind==='order'&&!w.next?'<input type="text" maxlength="8000" data-cont="1" placeholder="Start a new worker with this (session ended)" value="'+esc(cvDraft[w.name]||'')+'">'+
     '<button class="send btn sm primary" data-a="cont">Start worker</button>':'<input type="text" disabled placeholder="session ended">';
+  else if(w.stuck&&(w.stuck.options||[]).length)h+=w.stuck.options.map(o=>'<button class="btn sm'+(o.key==='Escape'?' ghost':'')+'" data-sl="'+esc(o.label)+'" title="'+esc(o.desc||'')+'">'+esc(o.label)+'</button>').join('');  // 2026-12-10 stuck screens
   else if((w.options||[]).length)h+=w.options.map(o=>'<button class="btn sm" data-key="'+esc(o)+'" title="press '+esc(o)+' in the menu">'+esc(o)+'</button>').join('');
   else h+='<input type="text" maxlength="3000" placeholder="Reply to '+esc(w.name)+'" value="'+esc(cvDraft[w.name]||'')+'">'+
     '<button class="send btn sm primary" data-a="send">Send</button><button class="btn sm" data-a="ok">OK</button>';
@@ -3163,7 +3284,7 @@ function cvWire(root,byName){
     const name=c.dataset.name, w=byName[name], inp=c.querySelector('input:not([disabled])');
     if(inp){inp.oninput=()=>{cvDraft[name]=inp.value;};inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inp.dataset.cont?cvCont(c,name,inp.value):cvSend(c,name,inp.value);}};
       inp.onblur=()=>setTimeout(()=>{if(cvPending&&!cvFocus())renderActivity(cvPending);},300);}
-    c.querySelectorAll('[data-a],[data-key]').forEach(b=>{if(b.dataset.a==='chat'||b.dataset.a==='rpfold')return;b.onclick=()=>{
+    c.querySelectorAll('[data-a],[data-key],[data-sl]').forEach(b=>{if(b.dataset.a==='chat'||b.dataset.a==='rpfold')return;b.onclick=()=>{
       const a=b.dataset.a;
       if(a==='cont')cvCont(c,name,inp?inp.value:'');
       else if(a==='send')cvSend(c,name,inp?inp.value:'');
@@ -3172,6 +3293,7 @@ function cvWire(root,byName){
       else if(a==='more')cvToggleMore(c,w);
       else if(a==='screen')cvScreenLoad(c,name);
       else if(b.dataset.key)cvSend(c,name,null,b.dataset.key);
+      else if(b.dataset.sl!=null)cvStuck(c,name,b.dataset.sl,w);
     };});
     const d=c.querySelector('details.dbg'); if(d)d.ontoggle=()=>{cvDbg[name]=d.open;d.open?cvPush('dbg:'+name):cvDrop('dbg:'+name);};
     c.querySelectorAll('[data-x]').forEach(x=>x.onclick=e=>{e.preventDefault();e.stopPropagation();cvCloseKey(x.dataset.x+':'+name);});
@@ -3192,6 +3314,14 @@ async function cvSend(c,name,text,key){
   delete cvBusy[name]; c.querySelectorAll('button,input').forEach(e=>e.disabled=false);
   const f=c.querySelector('.nd-form'); let s=f.querySelector('.cv-ok'); if(!s){s=document.createElement('span');s.className='cv-ok';f.appendChild(s);} s.textContent=cvSent[name];
   const i=c.querySelector('input:not([disabled])'); if(i&&cvSent[name].startsWith('Sent'))i.value='';
+  setTimeout(loadActivity,1500);
+}
+async function cvStuck(c,name,label,w){  // 2026-12-10: a button of a stuck-screen item (the server re-reads the screen)
+  cvBusy[name]=1; c.querySelectorAll('button,input').forEach(e=>e.disabled=true); toast('sending to '+name+'...');
+  try{const j=await actPost({action:'session_send',name,host:c.dataset.host||'',stuck:{label,sig:(w&&w.stuck||{}).sig,kind:(w&&w.stuck||{}).kind}});
+    cvSent[name]=(j.ok?'Sent ✓ ':'Not sent: ')+(j.msg||'');toast(name+': '+(j.msg||(j.ok?'sent':'failed')));}
+  catch(e){cvSent[name]='Not sent: '+e;toast(''+e);}
+  delete cvBusy[name]; c.querySelectorAll('button,input').forEach(e=>e.disabled=false);
   setTimeout(loadActivity,1500);
 }
 async function cvCont(c,name,text){

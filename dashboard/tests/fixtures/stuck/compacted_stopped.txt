@@ -1,0 +1,10 @@
+❯ finish the migration and open the PR
+
+● Conversation compacted · ctrl+o for history
+  ⎿  Read src/app.py (210 lines)
+  ⎿  Read docs/notes.md (40 lines)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

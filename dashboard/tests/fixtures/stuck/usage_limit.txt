@@ -1,0 +1,11 @@
+❯ build the next three scenes
+
+● You've hit your weekly limit · resets 5:45am (Europe/Lisbon)
+  /extra-usage to keep going, or /model to switch models
+
+✻ Baked for 1s · done 11:02 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

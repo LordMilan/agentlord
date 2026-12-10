@@ -1,0 +1,12 @@
+❯ build the next three scenes
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  You've hit your limit · resets 5:45am (Europe/Lisbon)
+
+  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Switch to Sonnet
+    3. Add extra usage
+
+  enter to confirm · esc to cancel

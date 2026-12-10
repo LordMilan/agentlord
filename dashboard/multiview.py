@@ -222,6 +222,17 @@ body.pane .chp-dlg{padding:4px 6px}
 body.pane .chp-dlg .q{font-size:12px;margin-bottom:4px;max-height:5.6em;overflow:auto;line-height:1.4}
 body.pane .chp-dlg .o{gap:4px}
 body.pane .chp-dlg button{min-height:24px!important;min-width:30px;padding:1px 9px!important;font-size:11.5px!important;border-radius:5px}
+/* 2026-12-10 stuck-screen card, dense */
+body.pane .stk{gap:4px;max-height:55%;max-height:40vh}
+body.pane .stk-h{font-size:12px;gap:5px}
+body.pane .stk-k{font-size:9.5px;padding:2px 4px}
+body.pane .stk-t{font-size:11px;max-height:6.2em;padding:3px 6px}
+body.pane .stk-how{font-size:11.5px;padding:4px 7px}
+body.pane .stk-o{gap:4px}
+body.pane .stk-o .btn{gap:5px}
+body.pane .stk-o .btn .kh{font-size:9.5px;padding:1px 4px}
+body.pane .stk-f input{font-size:12px;padding:3px 7px;border-radius:5px}
+body.pane .stk-st{font-size:11px}
 /* composer: one row = target switch + auto-growing textarea + send */
 body.pane .chp-f{padding:3px 4px!important;flex:none}
 body.pane .chp-row{gap:4px;align-items:flex-end}

@@ -1,0 +1,7 @@
+❯ /doctor
+
+  Claude Code diagnostics
+  └ Currently running: native (2.1.341)
+  └ Found an older npm install at /usr/lib/node_modules
+
+  Remove the old npm install? (y/n)
