@@ -346,6 +346,11 @@ table.bots .acts{gap:6px;align-items:center}
 .chip.bst.idle{background:var(--warn-weak,rgba(200,140,0,.14));color:var(--warn)}
 .chip.bst.bad,.chip.bad{background:var(--danger-weak);color:var(--danger)}
 .chip.bst.off{background:var(--stop-weak);color:var(--stop)}
+/* 2026-12-10 Not needed / Not set up: always grey, never red or amber */
+.chip.bst.nn,.chip.nn,.pill.nn,.bgrp-c.nn{background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);border-color:color-mix(in srgb,var(--muted) 30%,transparent);box-shadow:none}
+.pill.nn .dot{background:var(--muted)}.pill.nn .dot::after{display:none}
+.bcard.st-nn{border-style:dashed;opacity:.72}
+.cn-card.soon{opacity:.9}
 .bc-acts{display:flex;gap:5px;flex:0 0 auto;margin-left:auto}
 .bc-acts .btn.ic{width:36px;min-width:36px;height:36px;min-height:36px;padding:0!important;border-radius:9px}
 .bc-acts .btn.ic svg{width:15px;height:15px}

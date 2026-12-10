@@ -56,6 +56,7 @@ import groups  # dashboard/groups.py: Settings > Connections / Groups, read only
 import activity  # dashboard/activity.py: Activity panel shared with the phone dashboard (2026-12-02)
 import order_sync  # noqa: E402  core/order_sync.py: order + transcript sync counters, on-demand fetch (2026-12-07)
 import perms  # noqa: E402  core/perms.py: teammate permission switches per org (2026-12-07)
+import needed  # noqa: E402  core/needed.py: connectors / bots marked "Not needed" (grey, never red)
 import lessons  # noqa: E402  core/lessons.py: self-learning knowledge base (2026-12-08)
 import pushsrv  # dashboard/pushsrv.py: Web Push for Needs you (2026-12-07)
 import schedules  # noqa: E402  core/schedules.py: scheduled orders, Settings > Scheduled (2026-12-07)
@@ -124,7 +125,7 @@ def run(cmd, timeout=20):
 # systemd units
 # ---------------------------------------------------------------------------
 
-PROPS = ["Id", "ActiveState", "SubState", "ActiveEnterTimestampMonotonic", "MainPID", "NRestarts",
+PROPS = ["Id", "LoadState", "ActiveState", "SubState", "ActiveEnterTimestampMonotonic", "MainPID", "NRestarts",
          "UnitFileState", "MemoryCurrent", "CPUUsageNSec", "Result"]
 
 
@@ -172,8 +173,17 @@ def marker(name):
         return {"what": "none", "age_s": None, "age": None, "pid": None, "stale": True}
 
 
+def _conn_states():
+    """connector id -> connected | broken | not_set_up | not_needed (dashboard/groups.py, cached 60 s)."""
+    try:
+        return {c["id"]: c.get("status") for c in groups.cached("laptop").get("connections") or []}
+    except Exception:
+        return {}
+
+
 def units_status():
     st = unit_states()
+    cs = _conn_states()
     mono = time.monotonic()
     out = []
     for name, desc, log, mk, ctl in UNITS:
@@ -191,6 +201,8 @@ def units_status():
         cpu = s.get("CPUUsageNSec", "")
         cpu_s = round(int(cpu) / 1e9) if cpu.isdigit() else None
         m = marker(mk)
+        nn = needed.off(name)
+        installed = s.get("LoadState", "loaded") != "not-found" if s else False
         if mk is None:
             lease_role = None
         elif active != "active":
@@ -203,7 +215,8 @@ def units_status():
                     "running": active == "active", "enabled": s.get("UnitFileState", ""),
                     "pid": int(s.get("MainPID") or 0) or None, "uptime": up, "restarts": s.get("NRestarts", ""),
                     "mem_mb": mem_mb, "cpu_s": cpu_s, "result": s.get("Result", ""), "lease_role": lease_role,
-                    "marker": m})
+                    "marker": m, "not_needed": nn, "installed": installed,
+                    "quiet": needed.quiet(name, cs, installed) if active != "active" else None})
     return out
 
 
@@ -218,6 +231,24 @@ def unit_action(action, name):
     rc, out, err = run(["systemctl", "--user", action, name + ".service"], timeout=150)
     record(name, action + (" ok" if rc == 0 else " FAILED rc=%d" % rc))
     return rc == 0, (action + " done") if rc == 0 else (err.strip() or out.strip() or "rc %d" % rc)[-300:]
+
+
+def needed_set(body):
+    """Mark a connector / bot Not needed (its units are stopped and disabled, so systemd never restarts them) or
+    Enable it again (units enabled + started when they are installed). Config: config/local/needed.json."""
+    want = bool(body.get("needed"))
+    ok, msg, ids = needed.set_needed(str(body.get("id") or body.get("name") or ""), want)
+    if not ok:
+        return ok, msg
+    st = unit_states()
+    for i in ids:
+        u = needed.unit_of(i)
+        if not u or u not in UNIT_MAP or (st.get(u) or {}).get("LoadState", "not-found") == "not-found":
+            continue  # never installed as a service here: nothing to start or stop
+        rc, _, err = run(["systemctl", "--user", "enable" if want else "disable", "--now", u + ".service"], timeout=90)
+        record(u, ("enable --now" if want else "disable --now (not needed)") + ("" if rc == 0 else " FAILED rc=%d" % rc))
+    record("dashboard", msg)
+    return True, msg
 
 
 def tail_file(path, n=100):
@@ -437,7 +468,8 @@ def build_status():
         la = "n/a"
     return {"lease": lease_status(), "units": units_status(), "tmux": tmux_sessions(), "replies": co_status(),
             "quiet_phone": {"enabled": bool(q.get("enabled")), "start": q.get("start"), "end": q.get("end")},
-            "load": la, "host_uptime_s": host_uptime(), "sync": _sync_summary(), "ts": int(time.time())}
+            "load": la, "host_uptime_s": host_uptime(), "sync": _sync_summary(), "needed": needed.summary(),
+            "ts": int(time.time())}
 
 
 def _sync_summary():
@@ -796,6 +828,10 @@ class Handler(BaseHTTPRequestHandler):
                     PAGE = ui.page("laptop", pwa.HEAD)
                 if ok and not body.get("mirror"):
                     threading.Thread(target=phone_call, args=("/api/action", dict(body, mirror=1)), daemon=True).start()
+            elif action == "needed_set":  # "Not needed" / "Enable" on a connector or bot card
+                ok, msg = needed_set(body)
+                if ok:
+                    groups.invalidate()
             elif action == "reply_set":
                 ok, msg = reply_set(body)
             elif action == "perm_set":  # 2026-12-07: written here, mirrored to the phone at once (bot-host also syncs it)
@@ -894,7 +930,7 @@ def _push_collect():
 
 
 def _push_down():
-    return [u["name"] for u in units_status() if u["active"] == "failed"]
+    return [u["name"] for u in units_status() if u["active"] == "failed" and not u["quiet"]]
 
 
 def main():

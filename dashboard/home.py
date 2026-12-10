@@ -534,10 +534,11 @@ function hxS(){
     load:HOST==='laptop'?d.load:(d.system||{}).load,up:d.host_uptime_s==null?null:d.host_uptime_s+el,by};
 }
 function hxInfra(b,S){const u=S.by[HOST==='laptop'?b[1]:b[2]];
-  return !u?{c:'idle',t:'not installed here'}:u.bad?{c:'down',t:'failed on '+HOST}:u.running?{c:'run',t:'up on '+HOST+(u.uptime?' · '+u.uptime:'')}:{c:'down',t:'stopped'};}
+  return !u?{c:'idle',t:'not installed here'}:bQuiet(u)?{c:'idle',t:Q_LAB[u.q]}:u.bad?{c:'down',t:'failed on '+HOST}:u.running?{c:'run',t:'up on '+HOST+(u.uptime?' · '+u.uptime:'')}:{c:'down',t:'stopped'};}
 function hxBot(b,S){
   const u=S.by[HOST==='laptop'?b[1]:b[2]];
   if(!u)return {c:'idle',t:'not installed here'};
+  if(bQuiet(u))return {c:'idle',t:Q_LAB[u.q]};  // 2026-12-10: Not needed / not set up: grey, never "down"
   if(u.bad)return {c:'down',t:'failed on '+HOST};
   if(S.active&&S.active!==HOST)return {c:'remote',t:'serving · '+S.active};
   if(u.running&&u.role!=='idling'&&u.role!=='standby')return {c:'run',t:'serving'+(u.uptime?' · up '+u.uptime:'')};
@@ -693,17 +694,17 @@ function hxTopo(){
     H=y+hC+4;
   }
   // ----- work lane (Google Chat team) -----
-  const gc=con('gchat'), gOn=gc&&gc.connected;
-  Object.assign(nodes.ms0,{label:'GOOGLE CHAT',sub:!gc?'reading...':gOn?LANE_W+' · '+((gc.watching||{}).spaces||0)+'sp '+((gc.watching||{}).dms||0)+'dm':'disconnected',c:!gc?'idle':gOn?'run':'down',k:'conn'});
+  const gc=con('gchat'), gOn=gc&&gc.connected, gQ=gc&&hxConnQ(gc);
+  Object.assign(nodes.ms0,{label:'GOOGLE CHAT',sub:!gc?'reading...':gQ?gQ:gOn?LANE_W+' · '+((gc.watching||{}).spaces||0)+'sp '+((gc.watching||{}).dms||0)+'dm':'disconnected',c:!gc||gQ?'idle':gOn?'run':'down',k:'conn'});
   // the owner's own notes space goes through gchat-bridge (Core); spare source slots (sx, ds0) stay undrawn
   // moving packets only on BUSY links (a running worker, a bot processing right now)
   const nowS=Date.now()/1000, wkBusy=P.some(p=>p.st==='work'&&p.kind==='order');
   const busyBot={'chat-orders':wkBusy};
   [['chat-orders',0],['scheduler',1]].forEach(([k,i])=>{const x=st(k);
     Object.assign(nodes['mb'+i],{label:botLabel(k),sub:k+' '+({run:'on',remote:'remote',idle:'idle',down:'down'}[x.c]||x.c),c:x.c,k:'bots',cls:'bt',tip:botLabel(k)+' ('+k+'): '+botDesc(k)+' — '+x.t});
-    if(!wide)edges.push(['ms0','mb'+i,!gOn?'down':x.c==='run'?(busyBot[k]?'busy':'on'):x.c==='remote'?'rm':x.c==='down'?'down':'idle']);
+    if(!wide)edges.push(['ms0','mb'+i,!gOn?(gQ?'idle':'down'):x.c==='run'?(busyBot[k]?'busy':'on'):x.c==='remote'?'rm':x.c==='down'?'down':'idle']);
     else edges.push([act||'laptop','mb'+i,(x.c==='run'||x.c==='remote')&&busyBot[k]?'busy':x.c==='run'||x.c==='remote'?'on':x.c==='down'?'down':'idle']);});
-  if(wide)edges.push(['ms0','lease',gOn?'on':'down']);
+  if(wide)edges.push(['ms0','lease',gOn?'on':gQ?'idle':'down']);
   if(!wk.length)Object.assign(nodes.w0,{label:'no recent workers',sub:'idle · waiting for asks',c:'idle',cls:'off'});
   wk.forEach((p,i)=>{Object.assign(nodes['w'+i],{label:p.name+' · '+userOf(p.who),sub:p.st==='work'?(p.hint||'running'):p.title,
       tip:p.name+' ('+p.who+', '+p.host+') · '+HX_W[p.st].toLowerCase()+' · '+(p.ended?hxWhen(p):hxAgo(p.t)+' ago')+'\n'+p.ask,
@@ -712,14 +713,14 @@ function hxTopo(){
   if(more)Object.assign(nodes['w'+wk.length],{label:'+'+more+' more',sub:'see htop panel',c:'idle',cls:'off'});
   // ----- client lane (Teams) -----
   const tr=st('teams-mediator'), tk=st('teams-keeper');
-  const tc=con('teams'), tOn=tc&&tc.connected;
-  Object.assign(nodes.tm0,{label:'MS TEAMS',sub:!tc?'reading...':tOn?LANE_C+' · signed in':'signed out',c:!tc?'idle':tOn?'run':'down',k:'conn',
+  const tc=con('teams'), tOn=tc&&tc.connected, tQ=tc&&hxConnQ(tc);
+  Object.assign(nodes.tm0,{label:'MS TEAMS',sub:!tc?'reading...':tQ?tQ:tOn?LANE_C+' · signed in':'signed out',c:!tc||tQ?'idle':tOn?'run':'down',k:'conn',
     tip:'Microsoft Teams on the laptop: Teams Requests reads the teammates\' chats; Teams Login Keeper keeps the login.'});
-  if(wide)edges.push(['tm0','lease',tOn?'on':'down']);
+  if(wide)edges.push(['tm0','lease',tOn?'on':tQ?'idle':'down']);
   const tBusy=P.some(p=>p.st==='work'&&/^TEAMS-/.test(p.name));
   [['teams-mediator',0,tr],['teams-keeper',1,tk]].forEach(([k,i,x])=>{
     Object.assign(nodes['db'+i],{label:botLabel(k),sub:k+' '+({run:'on',remote:'remote',idle:'idle',down:'down'}[x.c]||x.c),c:x.c,k:'bots',cls:'bt',tip:botLabel(k)+' ('+k+'): '+botDesc(k)+' — '+x.t});
-    if(!wide)edges.push(['tm0','db'+i,!tOn?'down':x.c==='run'?(i===0&&tBusy?'busy':'on'):x.c==='down'?'down':'idle']);
+    if(!wide)edges.push(['tm0','db'+i,!tOn?(tQ?'idle':'down'):x.c==='run'?(i===0&&tBusy?'busy':'on'):x.c==='down'?'down':'idle']);
     else edges.push(['laptop','db'+i,x.c==='run'||x.c==='remote'?(i===0&&tBusy?'busy':'on'):x.c==='down'?'down':'idle']);});
   // the executor the client workspace's workers run on: REMOTE (ssh host) or LOCAL; state from /api/activity "ws" if any
   const w=A.ws||{}, ws=(w.state||'').toUpperCase();
@@ -826,7 +827,7 @@ function hxAttn(){
     add('ACCESS',u,key+' · '+(x.rejected?'rejected':left<=0?'expired':hxDurS(left)),
       'AWS SSO '+x.org+' on the '+gh+': '+(x.rejected?'password rejected, automatic login paused':left<=0?'login expired':'session ends in '+hxDurS(left))+' ('+(x.state||'')+')',{login:key});});
   const gc=(G.connections||[]).find(c=>c.id==='gchat');
-  if(gc)add('ACCESS',gc.revoked?0.95:!gc.connected?0.4:0.04,'chat · '+(gc.revoked?'revoked':gc.connected?'ok':'off'),'Google Chat credential: '+(gc.state||''),{go:'conn'});
+  if(gc&&!['not_needed','not_set_up'].includes(gc.status))add('ACCESS',gc.revoked?0.95:!gc.connected?0.4:0.04,'chat · '+(gc.revoked?'revoked':gc.connected?'ok':'off'),'Google Chat credential: '+(gc.state||''),{go:'conn'});
   const cl=(acc.claude||{}).accounts||[];  // one dot for the worker accounts: the worst of them
   if(cl.length){const L=cl.map(a=>({a,left:a.live?(a.exp?a.exp-now:30*86400):-1})).sort((p,q)=>p.left-q.left), w=L[0], anyLive=L.some(x=>x.left>0);
     add('ACCESS',!anyLive?1:w.left<=0?0.4:Math.min(0.3,hxLeftU(w.left)),'claude · '+(w.left<=0?'out':hxDurS(w.left)),
@@ -838,7 +839,8 @@ function hxAttn(){
     HX_INFRA.forEach(b=>{const x=hxInfra(b,S);if(x.c==='down')down.push([b[0],HOST==='laptop'?b[1]:b[2],x.t]);});
     Object.values(S.by).forEach(u=>{if(u.bad&&!down.some(d=>d[1]===u.name))down.push([u.name,u.name,'failed']);});
     down.forEach(([k,unit,t])=>add('SYSTEM',0.92,botLabel(k).split(' ')[0].toLowerCase()+' · down',botLabel(k)+' ('+unit+'): '+t,{log:unit}));
-    if(!down.length)add('SYSTEM',0.04,'bots · ok','All '+HX_BOTS.length+' lease bots are serving or on standby',{go:'bots'});
+    const used=HX_BOTS.filter(b=>{const u=S.by[HOST==='laptop'?b[1]:b[2]];return !(u&&bQuiet(u));}).length;
+    if(!down.length)add('SYSTEM',0.04,'bots · ok','All '+used+' lease bots in use are serving or on standby',{go:'bots'});
     const b=S.beat, f=S.failover||600;
     if(b!=null)add('SYSTEM',b<180?0.08:b<f?0.5+0.3*(b-180)/Math.max(1,f-180):0.95,'lease · '+hxDurS(b),'Host lease: '+(S.active||'?')+' beat '+hxDur(b)+' ago (failover after '+f+' s)',{go:'lease'});
     else add('SYSTEM',0.5,'lease · ?','Host lease beat not read yet',{go:'lease'});
@@ -1073,11 +1075,14 @@ function hxOpenLogin(key){
 }
 
 /* ---------- access ---------- */
+/* 2026-12-10: a connector marked Not needed or never set up is grey text, never FAIL / down */
+function hxConnQ(c){return c&&c.status==='not_needed'?'not needed':c&&c.status==='not_set_up'?'not set up':'';}
 function hxAccess(){
   if(!grpData||!grpData.connections){return;}
   const row=(s,cls,n,v)=>'<div class="hx-ac"><span class="s '+cls+'">['+s+']</span><span class="n">'+esc(n)+'</span><span class="v">'+v+'</span></div>';
   let h='';
   grpData.connections.forEach(c=>{
+    const q=hxConnQ(c); if(q){if(c.id!=='teams')h+=row(q==='not needed'?' -- ':' .. ','na',c.id==='gchat'?'google-chat':c.id,'<small>'+esc(q)+'</small>');return;}
     if(c.id==='gchat')h+=row(c.connected?' OK ':'FAIL',c.connected?'ok':'bad','google-chat',esc(c.account||'')+(c.last_refresh_ago?' <small>· renewed '+esc(c.last_refresh_ago)+'</small>':''));
     else if(c.id==='teams'){}  // 2026-12-07: not built yet, not shown
     else h+=row(c.connected?' OK ':'FAIL',c.connected?'ok':'bad',c.id,'<small>'+esc(c.state||'')+'</small>');});

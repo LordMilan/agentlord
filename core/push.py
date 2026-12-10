@@ -285,7 +285,7 @@ def reds_from(groups_data, down=(), now=None):
             if x.get("rejected"):  # 2026-12-07: only a human-needed state pushes; an expired login renews by itself
                 out.append({"id": "aws:%s:rejected" % key, "text": "AWS %s: password rejected, auto-login paused" % key})
         gc = next((x for x in g.get("connections") or [] if x.get("id") == "gchat"), None)
-        if gc and gc.get("revoked"):
+        if gc and gc.get("revoked") and not gc.get("not_needed"):
             out.append({"id": "gchat", "text": "Google Chat credential %s" % ("revoked" if gc.get("revoked") else "not connected")})
         cl = (acc.get("claude") or {}).get("accounts") or []
         if cl and not any(a.get("live") for a in cl):

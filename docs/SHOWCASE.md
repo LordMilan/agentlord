@@ -111,7 +111,9 @@ Settings are changed by talking to Claude. Each of these is a finished setup cha
 ## Settings: Bots
 
 Each bot as a card with its status, uptime and actions, grouped by workspace. A "Needs attention" block lists only
-the ones that are not running, with Start and Logs right there.
+the ones that are not running, with Start and Logs right there. A bot you do not use is marked **Not needed**
+(grey chip, an Enable button to undo); it is never started and never counted as a problem. A bot whose chat app is
+not set up yet shows grey "not set up", never red.
 
 ![Bots](screenshots/11-settings-bots.png)
 
@@ -120,7 +122,8 @@ the ones that are not running, with Start and Logs right there.
 Google Chat, Microsoft Teams and Telegram, each with an editable alias (the short label on chats and badges) and a
 poll interval. The Remote machine card says in one line how client workers are reached; "Set it up with Claude"
 starts a worker that interviews you and does the setup, "Fill in myself" opens the form (SSH / Tailscale, an ssh
-alias or AWS SSM, optional AWS WorkSpace wake-up).
+alias or AWS SSM, optional AWS WorkSpace wake-up). A connector you have not set up shows grey "Not set up" with
+"Set it up with Claude"; one you do not want can be marked "Not needed" (its bots stay off) and enabled again later.
 
 ![Connections](screenshots/12-connections.png)
 ![Remote machine form](screenshots/13-remote-machine-form.png)

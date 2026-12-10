@@ -560,7 +560,7 @@ def watchdog_once():
     for svc in cfg["services"]:
         if svc.get("protected") or not svc.get("cmd"):
             continue
-        want_off = os.path.exists(svc_flag(cfg, svc))
+        want_off = os.path.exists(svc_flag(cfg, svc)) or _not_needed(svc["name"])  # Not needed: never restarted
         running = bool(match_pids(svc, procs))
         if want_off and running:
             # desired state is OFF (owner stopped it): enforce it
@@ -690,6 +690,32 @@ def system_stats():
     return stats
 
 
+def _not_needed(name):
+    try:
+        import needed
+        return needed.off(name)
+    except Exception:
+        return False
+
+
+def _quiet(name):
+    try:
+        import needed
+        import groups as _g
+        cs = {c["id"]: c.get("status") for c in _g.cached("phone").get("connections") or []}
+        return needed.quiet(name, cs)
+    except Exception:
+        return None
+
+
+def _needed_summary():
+    try:
+        import needed
+        return needed.summary()
+    except Exception:
+        return {"connectors": [], "bots": []}
+
+
 def build_status(cfg):
     procs = snapshot_processes()
     services = []
@@ -702,6 +728,8 @@ def build_status(cfg):
             "protected": bool(svc.get("protected")),
             "has_off_flag": False,  # Stop now keeps it off; Start brings it back
             "off_at_boot": bool(off_path and os.path.exists(off_path)),
+            "not_needed": _not_needed(svc["name"]),
+            "quiet": _quiet(svc["name"]) if not st.get("running") else None,
             "has_log": bool(svc.get("log")),
             **st,
         })
@@ -709,7 +737,8 @@ def build_status(cfg):
     q = load_quiet()
     quiet = {"enabled": bool(q.get("enabled")), "start": q["start"], "end": q["end"], "active": quiet_now(q)}
     return {"system": system_stats(), "services": services, "quiet": quiet, "replies": co_status(),
-            "lease": lease_status(), "host_uptime_s": host_uptime(), "sync": _sync_summary(), "ts": int(time.time())}
+            "lease": lease_status(), "host_uptime_s": host_uptime(), "sync": _sync_summary(), "needed": _needed_summary(),
+            "ts": int(time.time())}
 
 
 def _sync_summary():
@@ -1240,6 +1269,27 @@ class Handler(BaseHTTPRequestHandler):
                         threading.Thread(target=laptop_call, args=("/api/action", dict(body, mirror=1)), daemon=True).start()
                 self._json({"ok": ok2, "msg": msg})
                 return
+            if action == "needed_set":  # "Not needed" / "Enable": this host's config + .off flags, no mirror
+                import needed
+                want = bool(body.get("needed"))
+                ok2, msg, ids = needed.set_needed(str(body.get("id") or body.get("name") or ""), want)
+                if ok2:
+                    for i in ids:
+                        for svc in cfg["services"]:
+                            if needed.canon(svc["name"]) != i or svc.get("protected"):
+                                continue
+                            flag = svc_flag(cfg, svc)
+                            if not want and flag and not os.path.exists(flag):
+                                stop_service(cfg, svc)  # keeps it off: the watchdog never restarts a flagged one
+                            elif want and flag and os.path.exists(flag):
+                                start_service(cfg, svc)
+                    try:
+                        import groups as _g
+                        _g.invalidate()
+                    except Exception:
+                        pass
+                self._json({"ok": ok2, "msg": msg})
+                return
             if action in ("safety_set", "safety_test", "safety_gate", "conn_set"):
                 if action == "conn_set":  # connection alias + poll interval, mirrored to the laptop
                     import conns
@@ -1490,7 +1540,7 @@ def _push_down():
     procs = snapshot_processes()
     out = []
     for svc in cfg["services"]:
-        if svc.get("protected") or not svc.get("cmd") or os.path.exists(svc_flag(cfg, svc)):
+        if svc.get("protected") or not svc.get("cmd") or os.path.exists(svc_flag(cfg, svc)) or _quiet(svc["name"]):
             continue
         if not match_pids(svc, procs):
             out.append(svc["name"])

@@ -29,6 +29,7 @@ if os.path.join(BOT, "core") not in sys.path:
     sys.path.insert(0, os.path.join(BOT, "core"))
 import config  # noqa: E402
 import conns  # noqa: E402
+import needed  # noqa: E402  core/needed.py: connectors marked Not needed
 
 
 def _cred_file():
@@ -469,11 +470,28 @@ def build(host):
     W = config.workspaces()
     order = sorted(W, key=lambda k: {"gchat": 0, "teams": 1}.get(W[k].get("connection"), 2))  # chat team first
     groups = [_group(k, W[k], co, host, ppl, rs, accs, orgs, static, gh, owner) for k in order]
+    rem = __import__("remote").load()
+    rem = dict(rem or {}, not_needed=needed.off("remote"))
     return {"host": host, "built": int(time.time()), "built_local": _local(time.time()),
-            "remote": __import__("remote").load(),
-            "connections": [dict(c, **{k: v for k, v in conns.get(c["id"]).items() if k in ("alias", "poll_s")},
-                                 defaults=conns.DEFAULTS.get(c["id"], {})) for c in (google_chat(co, ppl), teams(), telegram())],
+            "remote": rem,
+            "connections": [_presence(dict(c, **{k: v for k, v in conns.get(c["id"]).items() if k in ("alias", "poll_s")},
+                                           defaults=conns.DEFAULTS.get(c["id"], {})))
+                            for c in (google_chat(co, ppl), teams(), telegram())],
+            "needed": needed.summary(),
             "groups": groups}
+
+
+def _presence(c):
+    """status = connected | broken | not_set_up | not_needed. Only "broken" (set up once, now failing) is a problem;
+    a connector never set up, or one marked Not needed, is grey and never counted as needing attention."""
+    cid = c["id"]
+    set_up = {"gchat": bool(c.get("credential_file")), "teams": not c.get("soon"),
+              "telegram": bool(c.get("connected"))}.get(cid, bool(c.get("connected")))
+    c["set_up"] = set_up
+    c["not_needed"] = needed.off(cid)
+    c["status"] = ("not_needed" if c["not_needed"] else "connected" if c.get("connected") else
+                   "broken" if set_up else "not_set_up")
+    return c
 
 
 def invalidate():
