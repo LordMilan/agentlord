@@ -58,7 +58,7 @@ def ensure_session(state, thread):
         return f"Session {s} is not running and has no alias to restart it. /new <alias>"
     err = bridge.start_session({}, alias)
     if not err:
-        say(f"Started {s}, booting. Your message is queued.", thread)
+        say(f"Starting Claude ({s}); the first answer can take a minute. Your message is queued.", thread)
     return err
 
 
