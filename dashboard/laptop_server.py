@@ -21,6 +21,7 @@ Routes
   GET  /api/status            JSON: lease, units, run markers, ORDER-* sessions, reply switches
   GET  /api/logs?name=<unit>  last 100 log lines of a unit
   GET  /api/safety            (X-Dash) worker safety profiles; actions safety_set / safety_test / safety_gate
+  GET  /api/workdirs          (X-Dash) where workers start (core/workdirs.py); action workdir_remove
   GET  /api/groups            read only (X-Dash): connections, the workspace groups, their rules + worker access
   GET  /api/activity          cheap list: ORDER-* workers, gchat-bridge jobs, instruction bots, alarms
   GET  /api/activity/detail?kind=order|session|log&name=<x>   click-only: full ask + last 60 pane lines
@@ -706,6 +707,11 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
                 return self._json(schedules.view())
+            if u.path == "/api/workdirs":  # where workers start (core/workdirs.py), X-Dash
+                if self.headers.get("X-Dash") != "1":
+                    return self._send(403, "text/plain", "denied\n")
+                import workdirs
+                return self._json(workdirs.view())
             if u.path == "/api/safety":  # worker safety profiles (core/safety.py), X-Dash
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
@@ -837,6 +843,11 @@ class Handler(BaseHTTPRequestHandler):
                         record("dashboard", msg)
                         if not body.get("mirror"):
                             threading.Thread(target=phone_call, args=("/api/action", dict(body, mirror=1)), daemon=True).start()
+            elif action == "workdir_remove":  # Settings > Projects (core/workdirs.py), this computer only
+                import workdirs
+                ok, msg = workdirs.remove(body.get("index"))
+                if ok:
+                    record("dashboard", "workdirs: " + msg[:160])
             elif action in ("safety_set", "safety_test", "safety_gate"):  # Settings > Safety (core/safety.py)
                 import safety
                 if action == "safety_test":

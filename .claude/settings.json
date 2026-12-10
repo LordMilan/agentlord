@@ -4,6 +4,7 @@
       "Bash(python3 scripts/setup.py:*)",
       "Bash(python3 core/claude_login.py:*)",
       "Bash(python3 core/claude_trust.py:*)",
+      "Bash(python3 core/workdirs.py:*)",
       "Bash(python3 core/needed.py:*)",
       "Bash(python3 scripts/privacy_scan.py:*)",
       "Bash(python3 scripts/gchat-reauth.py:*)",

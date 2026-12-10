@@ -24,6 +24,7 @@ The sections follow the order a new user meets them.
 - [Setting things up with Claude](#setting-things-up-with-claude)
 - [Settings: Bots](#settings-bots)
 - [Settings: Connections and the remote machine](#settings-connections-and-the-remote-machine)
+- [Settings: Projects (where workers start)](#settings-projects-where-workers-start)
 - [Settings: Safety](#settings-safety)
 - [Settings: Groups and access](#settings-groups-and-access)
 - [Settings: Scheduled](#settings-scheduled)
@@ -127,6 +128,18 @@ alias or AWS SSM, optional AWS WorkSpace wake-up). A connector you have not set 
 
 ![Connections](screenshots/12-connections.png)
 ![Remote machine form](screenshots/13-remote-machine-form.png)
+
+## Settings: Projects (where workers start)
+
+Who starts where: per person, space, keyword or group, the project folder a worker starts in and the Claude config
+folder it uses, so it picks up that project's `CLAUDE.md`, its memory and its earlier sessions (resume / continue work
+there). Badges show what Claude already knows in each folder and whether the config folder is logged in. The install
+interview fills it in ("Your projects": your git repos and folders with Claude history are offered as choices); to
+change it, tell Claude in the highlighted box. Manual editing is just Remove.
+
+![Projects](screenshots/29-projects.png)
+
+![Projects on the phone](screenshots/30-phone-projects.png)
 
 ## Settings: Safety
 

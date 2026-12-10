@@ -1,0 +1,25 @@
+{
+ "_doc": "Copy to config/workdirs.json (or let scripts/setup.py workdir ... write it). Where workers start, so they use that project's CLAUDE.md, memory (<config>/projects/<encoded-folder>/memory) and earlier sessions. default = everyone else; routes match by person (people key or display name), space (Google Chat space id / Teams chat id), keywords (words in the ask), workspace (work = Google Chat, client = Teams, me = your own tasks); several fields in one route must all match. Order: person, space, keywords, workspace, then default. config_dir = the Claude config folder (CLAUDE_CONFIG_DIR) the worker uses; empty = the normal choice from config/owner.json. Folders are per computer. core/workdirs.py.",
+ "default": {
+  "cwd": "~/code/acme-api",
+  "config_dir": "~/.claude"
+ },
+ "routes": [
+  {
+   "label": "Billing",
+   "person": "sam",
+   "cwd": "~/code/billing-svc",
+   "config_dir": "~/.claude-work"
+  },
+  {
+   "label": "Invoices",
+   "keywords": ["invoice", "billing"],
+   "cwd": "~/code/billing-svc"
+  },
+  {
+   "label": "Client",
+   "workspace": "client",
+   "cwd": "~/code/client-portal"
+  }
+ ]
+}

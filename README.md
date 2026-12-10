@@ -25,7 +25,7 @@ The full tour, one section per feature: [docs/SHOWCASE.md](docs/SHOWCASE.md). Tr
 The dashboard mainly **shows** what is configured. To change something you tell Claude what you want: a highlighted
 "Tell Claude what you want" box (or "Set it up with Claude") starts a worker that interviews you and configures it
 through the dashboard's own actions. Manual forms are still there, folded away under "Edit manually" / "Fill in
-myself". Today the Safety page and the Remote machine card work this way; the other settings pages follow.
+myself". Today the Safety and Projects pages and the Remote machine card work this way; the other settings pages follow.
 
 ## What it does
 
@@ -34,6 +34,8 @@ myself". Today the Safety page and the Remote machine card work this way; the ot
 - A web dashboard (installable as an app) to follow every task: chat view, multiview, "Waiting for you",
   interview-mode answers (arrow-key pickers for Claude's questions), voice input and read aloud, slash commands,
   copy/delete, push notifications.
+- Workers start in your real project folders (per person, space, keyword or group) with the Claude config folder you
+  normally use, so they get that project's CLAUDE.md, memory and earlier sessions (Settings > Projects).
 - Worker safety per profile: permission mode (workers ask by default), an optional bubblewrap sandbox, hard limits.
 - A knowledge base Claude learns into and reads from, kept separate per workspace.
 - Recurring and one-time schedules that run in the same chat.

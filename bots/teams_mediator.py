@@ -32,6 +32,8 @@ import claude_login  # noqa: E402
 import safety  # noqa: E402
 import teams_id  # noqa: E402
 import replystyle  # noqa: E402
+import workdirs  # noqa: E402
+import claude_trust  # noqa: E402
 
 STATE = os.path.join(ROOT, "run", "teams-mediator.json")
 NEEDS = os.path.join(ROOT, "run", "teams-needs.json")
@@ -60,20 +62,51 @@ REMOTE = remote.agent_dir()
 OUT = REMOTE + "/teams-out"
 # the control script: installed in REMOTE on the remote machine (remote-agent.sh); run from the repo when tasks run on
 # this computer (worker-agent.sh, a symlink to the same script)
+CTL_SCRIPT = (REMOTE + "/remote-agent.sh") if EXECUTOR == "remote" else \
+    shlex.quote(os.path.join(ROOT, "deploy", "workspace", "worker-agent.sh"))
 CTL = "AGENT_DIR=%s AGENTLORD_OWNER=%s %sbash %s" % (
-    REMOTE, shlex.quote(config.owner_name()), remote.worker_env(EXECUTOR != "remote"),
-    (REMOTE + "/remote-agent.sh") if EXECUTOR == "remote" else shlex.quote(os.path.join(ROOT, "deploy", "workspace", "worker-agent.sh")))
+    REMOTE, shlex.quote(config.owner_name()), remote.worker_env(EXECUTOR != "remote"), CTL_SCRIPT)
 AGENT_SH = "remote-agent.sh" if EXECUTOR == "remote" else "worker-agent.sh"
 PROFILE = "remote" if EXECUTOR == "remote" else "teammate"
 
 
-def ctl(who_key):
+def ctl(who_key, wd=None):
     """CTL with the Claude permission mode for this person's session: the safety profile's mode (Settings > Safety,
-    default "default" = ask), made stricter by the person's level (core/access.py)."""
+    default "default" = ask), made stricter by the person's level (core/access.py). wd = workdir() of this person:
+    the session starts in their project folder with their Claude config folder (local executor only)."""
+    base = CTL
+    if wd:
+        cd = wd.get("config_dir")
+        env = "AGENT_CWD=%s " % shlex.quote(wd["cwd"])
+        if cd:
+            env += "AGENT_CLAUDE_CONFIG=%s " % shlex.quote(cd) if not claude_login.is_default(cd) else "AGENT_CLAUDE_CONFIG= "
+        base = "AGENT_DIR=%s AGENTLORD_OWNER=%s %s%sbash %s" % (
+            REMOTE, shlex.quote(config.owner_name()), "" if cd else remote.worker_env(True), env, CTL_SCRIPT)
     if who_key == OWNER_KEY:  # the owner's own notes chat: the owner profile (Settings > Safety), no level clamp
-        return "AGENT_PERMISSION=%s %s" % (safety.profile("owner")["permission"], CTL)
+        return "AGENT_PERMISSION=%s %s" % (safety.profile("owner")["permission"], base)
     mode = access.clamp(safety.profile(PROFILE)["permission"], access.level(WS_ID, who_key) if who_key else "read-only")
-    return "AGENT_PERMISSION=%s %s" % (mode, CTL)
+    return "AGENT_PERMISSION=%s %s" % (mode, base)
+
+
+def workdir(who_key, who, space, text):
+    """The person's project folder + Claude config folder (core/workdirs.py), or None on the remote executor (its
+    folders live on that machine: the workspace's remote cwd applies there)."""
+    if EXECUTOR == "remote":
+        return None
+    try:
+        r = workdirs.resolve(who=config.owner_name() if who_key == OWNER_KEY else (who_key or who), workspace=WS_ID,
+                             space=space, text=text)
+    except Exception as e:
+        log("workdirs failed:", e)
+        return None
+    for x in r.get("skipped") or []:
+        log("workdirs:", x)
+    try:  # nobody is at this keyboard: pre-accept "Do you trust this folder?" in the config folder the worker uses
+        claude_trust.ensure_trusted(r["cwd"], r.get("config_dir") or config.claude_dir("1"))
+    except Exception:
+        pass
+    log("workdir for", who, "->", r["cwd"], "(%s)" % r["why"], r.get("config_dir") or "")
+    return r
 
 
 def no_login(out, who):
@@ -340,11 +373,13 @@ def deliver(st, ckey, sender, space, msgs, sim=False):
         tg("could not reach the executor for %s's Teams ask (%s): %s" % (who, err, text[:200]))
         return False
     sess = PREFIX + re.sub(r"[^a-z0-9-]", "", ckey.lower())
-    C = ctl(sender)
-    rc, out = ws("%s -s %s status" % (C, sess), 90)
+    rc, out = ws("%s -s %s status" % (ctl(sender), sess), 90)
     first = "stopped" in out
+    wd = workdir(sender, who, [ckey, space, (GROUPS.get(ckey[6:], {}) or {}).get("conv") if ckey.startswith("group-")
+                                else st.get("conv", {}).get(sender)], text) if first else None  # a running session keeps its folder
+    C = ctl(sender, wd)
     if first:
-        rc, out = ws("mkdir -p %s && %s new %s" % (OUT, C, sess), 120)
+        rc, out = ws("mkdir -p %s && %s new %s%s" % (OUT, C, sess, (" " + shlex.quote(wd["cwd"])) if wd else ""), 120)
         if "NOLOGIN" in out:
             return no_login(out, who)  # retried next round once the owner logged in
         if "OK" not in out and "EXISTS" not in out:
