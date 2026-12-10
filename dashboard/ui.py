@@ -24,6 +24,7 @@ import brand
 import safetyui  # Settings > Safety
 import workdirsui  # Settings > Projects (where workers start)
 import claudecfg  # Configure-with-Claude prompts
+import updatesui  # Settings > About > Updates (core/updates.py)
 
 TITLE = "AgentLord"
 
@@ -265,7 +266,7 @@ BODY = r"""
   <button class="rb" data-go="new" title="New task" aria-label="New task">@@I_plus@@<span class="rl">New</span></button>
   <span class="rsp"></span>
   <button class="rb" data-go="bots" title="Bots" aria-label="Bots">@@I_bots@@<span class="badge" id="b-bots"></span><span class="rl">Bots</span></button>
-  <button class="rb" data-go="settings" title="Settings" aria-label="Settings">@@I_settings@@<span class="rl">Settings</span></button>
+  <button class="rb" data-go="settings" title="Settings" aria-label="Settings">@@I_settings@@<span class="badge" id="b-upd"></span><span class="rl">Settings</span></button>
   <button class="rb" id="themeBtn" title="Theme" aria-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></button>
 </nav>
 <section class="cl" aria-label="Chats">
@@ -315,7 +316,7 @@ BODY = r"""
     @@BRANDBAR@@
     <div class="pg-h"><h1>Settings</h1><span class="pill" id="hostpill" title="Which computer runs the bots"><span class="dot"></span>&mdash;</span><span class="stamp" id="stamp"></span></div>
     <div class="subtabs" role="tablist">
-      <button role="tab" data-sub="bots">Bots</button><button role="tab" data-sub="conn">Connections</button><button role="tab" data-sub="groups">Groups</button><button role="tab" data-sub="lease">Active computer</button><button role="tab" data-sub="sched">Scheduled</button><button role="tab" data-sub="know">Knowledge</button><button role="tab" data-sub="notif">Notifications</button><button role="tab" data-sub="replies">Chat replies</button><button role="tab" data-sub="keys">Look &amp; keys</button><button role="tab" data-sub="workdirs">Projects</button><button role="tab" data-sub="safety">Safety</button><button role="tab" data-sub="logs">Logs</button><button role="tab" data-sub="about">About</button>
+      <button role="tab" data-sub="bots">Bots</button><button role="tab" data-sub="conn">Connections</button><button role="tab" data-sub="groups">Groups</button><button role="tab" data-sub="lease">Active computer</button><button role="tab" data-sub="sched">Scheduled</button><button role="tab" data-sub="know">Knowledge</button><button role="tab" data-sub="notif">Notifications</button><button role="tab" data-sub="replies">Chat replies</button><button role="tab" data-sub="keys">Look &amp; keys</button><button role="tab" data-sub="workdirs">Projects</button><button role="tab" data-sub="safety">Safety</button><button role="tab" data-sub="logs">Logs</button><button role="tab" data-sub="about">About<span class="badge" id="s-upd"></span></button>
     </div>
     <div class="subp" data-sub="bots">
       <div class="tiles" id="tiles"></div>
@@ -461,7 +462,7 @@ BODY = r"""
         <pre class="log" id="logPre">Pick a service above.</pre>
       </div>
     </div>
-    <div class="subp" data-sub="about">
+    <div class="subp" data-sub="about">@@UPDHTML@@
       <div class="panel">
         <div class="vhead"><h2>Dashboard title</h2></div>
         <p class="small">Shown top left, in the browser tab and as the installed app's name. Saved on both computers.</p>
@@ -488,7 +489,7 @@ BODY = r"""
   <button data-go="chats">@@I_chats@@Chats<span class="badge" id="t-chats"></span></button>
   <button data-go="new">@@I_plus@@New</button>
   <button data-go="needs">@@I_needs@@For you<span class="badge red zero" id="t-needs">0</span></button>
-  <button data-go="settings">@@I_settings@@Settings</button>
+  <button data-go="settings">@@I_settings@@Settings<span class="badge" id="t-upd"></span></button>
 </nav>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -619,6 +620,7 @@ function go(v,keepChat){
   if(sec==='settings'&&sub==='know')knowLoad();
   if(sec==='settings'&&sub==='safety')safetyLoad();
   if(sec==='settings'&&sub==='workdirs')workdirsLoad();
+  if(sec==='settings'&&sub==='about')updLoad(false);
   if(typeof homeVis==='function')homeVis(sec==='home');
   if(typeof mvShow==='function')mvShow(sec==='multi');
 }
@@ -631,6 +633,7 @@ function setBadge(id,txt,red){const b=$(id);if(!b)return;b.textContent=txt==null
 @@SAFETYJS@@
 @@CLAUDECFGJS@@
 @@WDJS@@
+@@UPDJS@@
 /* New task: a request file that chat-orders picks up on the active host; the new chat opens at once */
 $('ntText').oninput=()=>{$('ntCount').textContent=$('ntText').value.length+' / 8000';};
 $('ntText').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('ntGo').click();}};
@@ -1266,7 +1269,8 @@ def page(host, head_extra=""):
     body = BODY.replace("@@HOMEHTML@@", home.HTML.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
         .replace("@@OPTJS@@", _opt_js()).replace("@@SINGLE@@", "1" if single else "").replace("@@HOSTNAME@@", html.escape(_socket.gethostname(), quote=True)) \
         .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS) \
-        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS).replace("@@CLAUDECFGJS@@", claudecfg.js())
+        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS).replace("@@CLAUDECFGJS@@", claudecfg.js()) \
+        .replace("@@UPDHTML@@", updatesui.HTML).replace("@@UPDJS@@", updatesui.JS)
     bar = ('<div class="brandbar" data-go="home" role="button" tabindex="0" title="Home: @@TITLE@@">' + BRAND_MARK.replace("@@ID@@", "bm-%s") +
            '<span class="bword">' + _bw + '</span>'
            '<span class="hosttag"><span class="hd"></span>@@HOSTLABEL@@</span></div>')
@@ -1295,7 +1299,7 @@ def page(host, head_extra=""):
             + head_extra +
             '<title>%s &middot; %s</title>\n<style>' % (html.escape(TITLE), label)
             + CSS + activity.CSS + CSS_AFTER + chatui.CSS + MS_CSS + BRAND_CSS + GROUPS_CSS + '</style>\n<style id="skNeon">' + _nskin
-            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
+            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
 
 
 # overrides for activity.CSS (it is included after CSS): readable card text, hierarchy, big tap targets

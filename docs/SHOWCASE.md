@@ -184,6 +184,18 @@ Themes (dimmed, light, neon terminal, auto) and keyboard shortcuts.
 
 ## Settings: About
 
+Updates: the installed version, "Up to date" or "N updates available" with the new changes and a GitHub compare
+link (checked once a day; a badge on Settings when updates exist). **Update / install with Claude** updates AND
+finishes or repairs the install in one chat; "Update now (no Claude)" is a plain pull + restart.
+
+![About: updates available](screenshots/31-about-updates-available.png)
+![About: up to date](screenshots/32-about-up-to-date.png)
+
+<p>
+<img src="screenshots/33-phone-about-updates-available.png" width="260" alt="About on the phone: updates available">
+<img src="screenshots/34-phone-about-up-to-date.png" width="260" alt="About on the phone: up to date">
+</p>
+
 Rename the dashboard (title, subtitle, app name); it is "AgentLord" by default.
 
 ![About](screenshots/21-about.png)

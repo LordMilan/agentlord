@@ -52,6 +52,14 @@ Then paste: `Read INSTALL_WITH_AI.md and set up AgentLord for me. Interview me f
 Claude interviews you (which chat apps, where Teams tasks run: this computer or a remote machine over SSH alias / AWS
 SSM / Tailscale, safety settings, extras), installs everything, writes only your local config and checks each part.
 
+## Updating
+
+Settings > About shows the installed version and checks for updates once a day (a badge on Settings when there are
+some). **Update / install with Claude** updates AgentLord and finishes or repairs the install in one chat, keeping
+your config, logins and local changes; **Update now** (folded under it) is a plain pull + restart. From a terminal:
+start `claude` in this folder and paste `Update AgentLord and finish setting it up. Follow the "Updating" section of
+INSTALL_WITH_AI.md.` What changed per version: [CHANGELOG.md](CHANGELOG.md).
+
 ## Quick start (manual)
 
 ```bash
@@ -88,6 +96,9 @@ Issues and pull requests are welcome. Before every commit, run the privacy scan;
 ```bash
 python3 scripts/privacy_scan.py
 ```
+
+Add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) for every change in behaviour (and "Update steps"
+when an update needs more than a pull + restart).
 
 Never commit real names, ids, hosts or secrets: put them in your own `config/` files (gitignored) and keep examples
 fictional.
