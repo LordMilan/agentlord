@@ -430,7 +430,7 @@ JS = r"""
     const w=document.createElement('span'); w.className='mic-wrap'+(ta.id==='ntText'?' big':'');
     ta.parentNode.insertBefore(w,ta); w.appendChild(ta); w.appendChild(b);
   }
-  const SEL='#chpIn,[data-thr-in],#ntText,#sfAiText';
+  const SEL='#chpIn,[data-thr-in],#ntText,.cfg-in';
   const scan=()=>document.querySelectorAll(SEL).forEach(attach);
   new MutationObserver(scan).observe(document.body,{childList:true,subtree:true}); scan();
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&rec)stop();});
@@ -566,9 +566,9 @@ function chLive(){return document.visibilityState==='visible'&&!$('chp').hidden&
    remembers that page (localStorage cfgback:<name>, kept 14 days, so a reload keeps it): its header gets
    "<- Back to <page> settings", browser back returns there, and a "Done. Check <page> settings" banner shows once Claude
    has answered and is idle. Callers may also pass {back:{settings:'notif'}}. */
-const CFG_LABELS={bots:'Bots',conn:'Connections',replies:'Chat replies',intg:'Integrations',remote:'Remote machine',groups:'Groups',lease:'Active computer',
-  sched:'Schedules',know:'Knowledge',notif:'Notifications',safety:'Safety',logs:'Logs',look:'Look',voice:'Voice',stats:'Usage',about:'About'};
-function cfgLabel(pg){const b=document.querySelector('.subtabs [data-sub="'+pg+'"]');const t=b&&b.textContent.replace(/\s+/g,' ').trim();return t&&t.length<30?t:(CFG_LABELS[pg]||pg);}
+const CFG_LABELS={bots:'Bots & services',conn:'Chat apps',replies:'People & spaces',groups:'Groups & access',lease:'Active computer',
+  sched:'Scheduled',know:'Knowledge',notif:'Notifications',safety:'Safety',logs:'Logs',keys:'Look & keys',workdirs:'Projects',stats:'Stats',about:'About'};
+function cfgLabel(pg){const b=document.querySelector('.setnav [data-sub="'+pg+'"]');const t=b&&b.textContent.replace(/\s+/g,' ').trim();return t&&t.length<30?t:(CFG_LABELS[pg]||pg);}
 function cfgBackOf(name){try{const v=JSON.parse(localStorage.getItem('cfgback:'+name)||'null');
   if(v&&v.page&&Date.now()-(v.t||0)<14*864e5)return v;}catch(e){}return null;}
 function cfgBackSet(name,page){if(!name||!page)return;try{localStorage.setItem('cfgback:'+name,JSON.stringify({page,label:cfgLabel(page),t:Date.now()}));}catch(e){}}

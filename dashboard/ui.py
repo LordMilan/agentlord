@@ -23,8 +23,11 @@ import ui2
 import brand
 import safetyui  # Settings > Safety
 import workdirsui  # Settings > Projects (where workers start)
-import claudecfg  # Configure-with-Claude prompts
+import claudecfg  # Configure with Claude: one box per settings page
+import settingsui  # settings nav, access matrix, group cards
+import statsui  # autonomy stats: Home panel + Settings > Stats
 import updatesui  # Settings > About > Updates (core/updates.py)
+import json as _json_mod
 
 TITLE = "AgentLord"
 
@@ -315,10 +318,9 @@ BODY = r"""
   <div class="pg-in">
     @@BRANDBAR@@
     <div class="pg-h"><h1>Settings</h1><span class="pill" id="hostpill" title="Which computer runs the bots"><span class="dot"></span>&mdash;</span><span class="stamp" id="stamp"></span></div>
-    <div class="subtabs" role="tablist">
-      <button role="tab" data-sub="bots">Bots</button><button role="tab" data-sub="conn">Connections</button><button role="tab" data-sub="groups">Groups</button><button role="tab" data-sub="lease">Active computer</button><button role="tab" data-sub="sched">Scheduled</button><button role="tab" data-sub="know">Knowledge</button><button role="tab" data-sub="notif">Notifications</button><button role="tab" data-sub="replies">Chat replies</button><button role="tab" data-sub="keys">Look &amp; keys</button><button role="tab" data-sub="workdirs">Projects</button><button role="tab" data-sub="safety">Safety</button><button role="tab" data-sub="logs">Logs</button><button role="tab" data-sub="about">About<span class="badge" id="s-upd"></span></button>
-    </div>
+    <div class="set-wrap">@@SETNAV@@<div class="set-main">
     <div class="subp" data-sub="bots">
+      <div class="cfg-slot" data-cfg="bots"></div>
       <div class="tiles" id="tiles"></div>
       <div class="panel">
         <div class="vhead"><h2>Bots &amp; services</h2><span class="small" id="botsum"></span><span class="sp"></span><span class="row" id="botbulk"></span></div>
@@ -332,15 +334,19 @@ BODY = r"""
       <details class="fold panel" id="aother"><summary id="aothers">Other bot events</summary><div id="aotherlist"></div></details>
     </div>
     <div class="subp" data-sub="conn">
+      <div class="cfg-slot" data-cfg="conn"></div>
       <p class="desc">Chat apps the bots are connected to, and the remote machine. Alias = the short label on chats, badges and Home; "Check every" = how often that bot looks for new messages. Saved on both computers.</p>
       <div class="cn-grid" id="connList"><div class="cdesc">loading...</div></div>
       <div class="small gx-stamp" id="connStamp"></div>
     </div>
     <div class="subp" data-sub="groups">
+      <div class="cfg-slot" data-cfg="groups"></div>
       <div id="grpView"><div class="cdesc">loading...</div></div>
+      <div id="grpOverview"><div class="panel"><div class="vhead"><h2>Who has what access</h2></div><div id="axGroups"><div class="cdesc">loading...</div></div></div></div>
       <div class="small gx-stamp" id="grpStamp"></div>
     </div>
     <div class="subp" data-sub="lease">
+      <div class="cfg-slot" data-cfg="lease"></div>
       <div class="panel" id="lease">
         <div class="vhead"><h2>Which computer runs the bots</h2><span class="sp"></span><span class="pill" id="lpill"><span class="dot"></span>&mdash;</span></div>
         <p class="desc" id="leasedesc"></p>
@@ -358,6 +364,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="keys">
+      <div class="cfg-slot" data-cfg="keys"></div>
       <div class="panel" id="themeP">
         <div class="vhead"><h2>Appearance</h2></div>
         <p class="desc">Colours for every view except Home (Home keeps its own dark look). Stored on this device; open multiview chats follow at once.</p>
@@ -409,6 +416,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="sched">
+      <div class="cfg-slot" data-cfg="sched"></div>
       <div class="panel" id="schedP">
         <div class="vhead"><h2>Scheduled tasks</h2><span class="sp"></span><span class="small" id="schedTz"></span></div>
         <p class="desc">Each one starts a normal worker at its time (it shows in Chats; its questions land in Needs you and on Telegram). Runs on the active computer (laptop; the phone takes over when the laptop is down). A run missed while no computer was up starts once when one is (within 6 h). Pause applies on both computers.</p>
@@ -416,6 +424,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="know">
+      <div class="cfg-slot" data-cfg="know"></div>
       <div class="panel" id="knowP">
         <div class="vhead"><h2>Knowledge (learned lessons)</h2><span class="sp"></span><span class="small" id="knowCnt"></span></div>
         <p class="desc">Short rules learned from real work: workers add one when you or a teammate correct them, when they had to redo something, or when information was missed. Workspaces are kept apart: a workspace's lessons (incl. its Teams chats) only go to that workspace's workers; General is about the bots themselves. They never override the rules or the permission switches. Anything about permissions, prod writes, approvals, guards or secrets waits here as <b>proposed</b> until you approve it.</p>
@@ -433,6 +442,7 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="notif">
+      <div class="cfg-slot" data-cfg="notif"></div>
       <div class="panel" id="notifP">
         <div class="vhead"><h2>Notifications</h2><span class="sp"></span><span class="pill" id="npill"><span class="dot"></span>&mdash;</span></div>
         <p class="desc">A push on this device when something needs you: one per new ask, several within a minute become one, cleared or seen items never push. Only the computer that runs the bots sends. Red radar items (a login rejected, a bot down) push at most once a day.</p>
@@ -441,11 +451,15 @@ BODY = r"""
       </div>
     </div>
     <div class="subp" data-sub="replies">
+      <div class="cfg-slot" data-cfg="replies"></div>
+      <div class="panel"><div class="vhead"><h2>Who has what access</h2></div><div id="axPeople"><div class="cdesc">loading...</div></div></div>
+      <details class="man-fold" id="repFold"><summary>Reply switches (Google Chat) <small>(or ask Claude above)</small></summary>
       <div class="panel" id="replies">
         <div class="vhead"><h2>Who the Google Chat bot answers</h2></div>
         <p class="desc">DM: the bot answers that person in their DM with you. Spaces: only messages that @mention you. Applies at once.</p>
         <div id="rlist"></div>
       </div>
+      </details>
       <div class="panel" id="quietP" style="display:none">
         <div class="vhead"><h2>Night pause (phone)</h2><span class="sp"></span><span class="pill" id="qpill"><span class="dot"></span>off</span></div>
         <p class="desc">Stops phone services and idle Claude sessions in this window (your timezone) and brings them back after.</p>
@@ -453,16 +467,20 @@ BODY = r"""
           <span class="sp"></span><label class="row">enabled <button class="sw" id="qsw" role="switch" aria-label="Night pause enabled"></button></label></div>
       </div>
     </div>
-    <div class="subp" data-sub="workdirs">@@WDHTML@@</div>
-    <div class="subp" data-sub="safety">@@SAFETYHTML@@</div>
+    <div class="subp" data-sub="workdirs"><div class="cfg-slot" data-cfg="workdirs"></div>@@WDHTML@@</div>
+    <div class="subp" data-sub="safety"><div class="cfg-slot" data-cfg="safety"></div>@@SAFETYHTML@@</div>
+    <div class="subp" data-sub="stats"><div class="cfg-slot" data-cfg="stats"></div>@@STATSHTML@@</div>
     <div class="subp" data-sub="logs">
+      <div class="cfg-slot" data-cfg="logs"></div>
       <div class="panel">
         <div class="vhead"><h2>Logs</h2><span class="small" id="logwhat">last 100 lines</span><span class="sp"></span><button class="btn sm" id="logReload">Reload</button></div>
         <div class="lchips" id="logchips"></div>
         <pre class="log" id="logPre">Pick a service above.</pre>
       </div>
     </div>
-    <div class="subp" data-sub="about">@@UPDHTML@@
+    <div class="subp" data-sub="about">
+      <div class="cfg-slot" data-cfg="about"></div>@@UPDHTML@@
+      <details class="man-fold" id="brFold"><summary>Dashboard title <small>(or ask Claude above)</small></summary>
       <div class="panel">
         <div class="vhead"><h2>Dashboard title</h2></div>
         <p class="small">Shown top left, in the browser tab and as the installed app's name. Saved on both computers.</p>
@@ -473,6 +491,7 @@ BODY = r"""
         </div>
         <div style="margin-top:10px;display:flex;gap:8px"><button class="btn primary sm" id="brSave">Save</button><button class="btn ghost sm" id="brReset">Reset to default</button><span class="small" id="brMsg"></span></div>
       </div>
+      </details>
       <div class="panel">
         <div class="vhead"><h2>About AgentLord</h2></div>
         <p><b>AgentLord</b>: one dashboard for Claude workers that answer Google Chat, Teams and Telegram, with knowledge base, schedules, multiview and push.</p>
@@ -480,6 +499,7 @@ BODY = r"""
         <p class="small">Open source (Apache-2.0). Roadmap: docs/ROADMAP.md.</p>
       </div>
     </div>
+    </div></div>
     <div class="foot" id="foot"></div>
   </div>
 </section>
@@ -594,7 +614,7 @@ function go(v,keepChat){
   if(back){clFilter='all';}
   if(v==='needs'){sec='chats';clFilter='needs';}
   else if(v==='chats'){sec='chats';if(clFilter==='needs')clFilter='all';}
-  else if(['bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','logs','keys','about'].includes(v)){sec='settings';sub=v;}
+  else if(['bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','stats','logs','keys','about'].includes(v)){sec='settings';sub=v;}
   else if(v==='settings'){sec='settings';}
   else sec=v;
   view=sec==='settings'?sub:sec;
@@ -621,6 +641,10 @@ function go(v,keepChat){
   if(sec==='settings'&&sub==='safety')safetyLoad();
   if(sec==='settings'&&sub==='workdirs')workdirsLoad();
   if(sec==='settings'&&sub==='about')updLoad(false);
+  if(sec==='settings'&&typeof setNavSync==='function')setNavSync();
+  if(sec==='settings'&&(sub==='replies'||sub==='groups')&&typeof axLoad==='function')axLoad();
+  if(sec==='settings'&&sub==='stats'&&typeof statsLoad==='function')statsLoad();
+  if(sec==='settings'&&typeof cfgBanner==='function')cfgBanner();
   if(typeof homeVis==='function')homeVis(sec==='home');
   if(typeof mvShow==='function')mvShow(sec==='multi');
 }
@@ -631,7 +655,6 @@ function setBadge(id,txt,red){const b=$(id);if(!b)return;b.textContent=txt==null
 @@ACTJS@@
 @@CHATJS@@
 @@SAFETYJS@@
-@@CLAUDECFGJS@@
 @@WDJS@@
 @@UPDJS@@
 /* New task: a request file that chat-orders picks up on the active host; the new chat opens at once */
@@ -1213,6 +1236,7 @@ if('serviceWorker' in navigator){
 }catch(e){}})();
 @@UI2JS@@
 @@MVJS@@
+@@SETJS@@
 </script>
 </body>
 </html>
@@ -1266,11 +1290,15 @@ def page(host, head_extra=""):
     _bw = brand.word_html(_b)
     TITLE = _b["title"]
     _bv = {"@@BR_T@@": html.escape(_b["title"], quote=True), "@@BR_S@@": html.escape(_b["sub"], quote=True), "@@BR_A@@": html.escape(_b["short"], quote=True)}
-    body = BODY.replace("@@HOMEHTML@@", home.HTML.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
+    _cfg_css, _cfg_js = claudecfg.assets()
+    _home = home.HTML.replace('<section class="hx-p hx-procs">', statsui.HOME_HTML.strip() + '\n      <section class="hx-p hx-procs">', 1)
+    body = BODY.replace("@@HOMEHTML@@", _home.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
         .replace("@@OPTJS@@", _opt_js()).replace("@@SINGLE@@", "1" if single else "").replace("@@HOSTNAME@@", html.escape(_socket.gethostname(), quote=True)) \
         .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS) \
-        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS).replace("@@CLAUDECFGJS@@", claudecfg.js()) \
-        .replace("@@UPDHTML@@", updatesui.HTML).replace("@@UPDJS@@", updatesui.JS)
+        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS) \
+        .replace("@@UPDHTML@@", updatesui.HTML).replace("@@UPDJS@@", updatesui.JS) \
+        .replace("@@SETNAV@@", settingsui.nav_html()).replace("@@STATSHTML@@", statsui.PAGE_HTML) \
+        .replace("@@SETJS@@", "const SUB_GRP=" + _json_mod.dumps(settingsui.sub_groups()) + ";\n" + _cfg_js + settingsui.JS + statsui.JS)
     bar = ('<div class="brandbar" data-go="home" role="button" tabindex="0" title="Home: @@TITLE@@">' + BRAND_MARK.replace("@@ID@@", "bm-%s") +
            '<span class="bword">' + _bw + '</span>'
            '<span class="hosttag"><span class="hd"></span>@@HOSTLABEL@@</span></div>')
@@ -1299,7 +1327,7 @@ def page(host, head_extra=""):
             + head_extra +
             '<title>%s &middot; %s</title>\n<style>' % (html.escape(TITLE), label)
             + CSS + activity.CSS + CSS_AFTER + chatui.CSS + MS_CSS + BRAND_CSS + GROUPS_CSS + '</style>\n<style id="skNeon">' + _nskin
-            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
+            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + _cfg_css + settingsui.CSS + statsui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
 
 
 # overrides for activity.CSS (it is included after CSS): readable card text, hierarchy, big tap targets

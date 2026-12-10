@@ -31,6 +31,7 @@ Routes
                               typed into a Claude session like bridge.submit; logged to laptop-history.log)
                               needs_clear {name} (Clear on a Needs-you item: dashboard/needs-dismissed.json)
                               push_subscribe {sub, ua} | push_unsubscribe {endpoint} | push_test {endpoint} (2026-12-07)
+  GET  /api/stats             (X-Dash) autonomy stats: asks handled by the bots alone vs needed you (dashboard/stats.py)
   GET  /api/push              (X-Dash) VAPID public key, devices subscribed, which host sends now
   GET  /api/update            (X-Dash) cached update check (?check=1 = git fetch now); actions update_claude
                               (worker: update + finish / repair the install), update_now (plain pull + restart)
@@ -57,6 +58,7 @@ import pwa  # noqa: E402  dashboard/pwa.py: manifest, service worker, icons (202
 import ui  # dashboard/ui.py: the shared page (2026-12-04)
 import groups  # dashboard/groups.py: Settings > Connections / Groups, read only (2026-12-05)
 import activity  # dashboard/activity.py: Activity panel shared with the phone dashboard (2026-12-02)
+import stats  # dashboard/stats.py: autonomy stats, asks the bots handled alone vs needed you
 import order_sync  # noqa: E402  core/order_sync.py: order + transcript sync counters, on-demand fetch (2026-12-07)
 import perms  # noqa: E402  core/perms.py: teammate permission switches per org (2026-12-07)
 import needed  # noqa: E402  core/needed.py: connectors / bots marked "Not needed" (grey, never red)
@@ -724,6 +726,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
                 return self._json(perms.view())
+            if u.path == "/api/stats":  # autonomy stats (dashboard/stats.py), cached 90 s, X-Dash
+                if self.headers.get("X-Dash") != "1":
+                    return self._send(403, "text/plain", "denied\n")
+                return self._json(stats.cached(ACT_CFG, force=bool(qs.get("force"))))
             if u.path == "/api/lessons":  # 2026-12-08: self-learning knowledge base (core/lessons.py)
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
