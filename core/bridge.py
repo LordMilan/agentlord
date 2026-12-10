@@ -8,6 +8,7 @@ import html
 import json
 import os
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -226,6 +227,7 @@ def start_session(state, alias, suffix=""):
             f.write("#!/bin/bash -l\n"
                     f"cd {cwd}\n"
                     f"{_cl.env_line(cdir)}\n"
+                    f". {shlex.quote(os.path.join(DIR, 'scripts', 'claude-env.sh'))}\n"
                     f"export AGENT_PROFILE=owner AGENT_SESSION={name}\n"
                     # --continue resumes this folder's last conversation after a restart/reboot;
                     # extra named sessions start fresh so they don't take over the main one's chat

@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 scripts/setup.py:*)",
+      "Bash(python3 core/claude_login.py:*)",
+      "Bash(python3 core/claude_trust.py:*)",
+      "Bash(python3 core/needed.py:*)",
+      "Bash(python3 scripts/privacy_scan.py:*)",
+      "Bash(python3 scripts/gchat-reauth.py:*)",
+      "Bash(python3 core/webpush.py gen:*)",
+      "Bash(scripts/agentlord.sh:*)",
+      "Bash(bash scripts/agentlord.sh:*)",
+      "Bash(msteams status:*)",
+      "Bash(msteams --help)",
+      "Bash(msteams login:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(tmux ls:*)",
+      "Bash(tmux has-session:*)",
+      "Bash(chmod 600 config/env.secret)",
+      "Bash(curl -s http://localhost*)",
+      "Bash(curl -s http://127.0.0.1*)",
+      "Bash(curl -s http://127.0.0.1:*)",
+      "Bash(curl -s http://localhost:*)",
+      "Read(./**)",
+      "Edit(./config/**)",
+      "Write(./config/**)"
+    ],
+    "deny": [
+      "Read(./config/env.secret)",
+      "Read(./config/local/google-*.json)"
+    ]
+  }
+}

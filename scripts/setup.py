@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Setup helper for INSTALL_WITH_AI.md: each step is ONE plain command, so the installing Claude does not need
+compound shell lines, shell variables or heredocs (each of those makes Claude Code ask for permission).
+Every subcommand only reads, or writes your own gitignored files under config/. Secrets are never printed.
+
+  python3 scripts/setup.py check                       machine check: tools, versions, Claude login, ports, config
+  python3 scripts/setup.py owner "Alex" [--tz Europe/Berlin] [--claude-dir ~/.claude]   -> config/owner.json
+  python3 scripts/setup.py brand "AgentLord" [--sub "my command center"]               -> config/brand.json
+  python3 scripts/setup.py conn gchat|teams|telegram on|off [--alias WORK] [--poll 20] [--notes-chat 48:notes]
+                                                                                       -> config/connections.json
+  python3 scripts/setup.py safety [--owner acceptEdits] [--teammate default] [--limits suggested|none]
+                                                                                       -> config/local/safety.json
+  python3 scripts/setup.py gchat-cred <path to the Google OAuth file>   copy it to config/local/google-owner.json
+                                                                       (mode 600) and point people.json at it
+  python3 scripts/setup.py gchat-spaces                list your Google Chat spaces (name, type, id)
+  python3 scripts/setup.py gchat-notes [--create "Claude notes" --yes] [--space spaces/...]
+                                                       use (or create) a space with only you as your notes space:
+                                                       sets people.json chat_orders.notes_space + owner.user
+  python3 scripts/setup.py teams-chats                 list your Teams chats with ids (+ your own notes chat)
+  python3 scripts/setup.py folder ~/agentlord-work     create a worker folder (inside your home folder)
+  python3 scripts/setup.py telegram-pair               new TELEGRAM_PAIR_CODE in config/env.secret (prints the code
+                                                       to send to your bot once; never prints the other secrets)
+  python3 scripts/setup.py secrets                     which keys config/env.secret has (names only, never values)
+"""
+import argparse
+import json
+import os
+import platform
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "core"))
+import config  # noqa: E402  (also loads a Claude token kept in config/env.secret into this process)
+
+CONF = os.path.join(ROOT, "config")
+
+
+def _read(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _example(name):
+    d = _read(os.path.join(CONF, name + ".example.json"), {})
+    d.pop("_doc", None)
+    return d
+
+
+def _write(name, data):
+    """config/<name>.json (the user's own, gitignored file)."""
+    path = os.path.join(CONF, name + ".json")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+    print("wrote", os.path.relpath(path, ROOT))
+
+
+# people.json starts EMPTY: people.example.json holds fictional teammates and spaces that must never end up in a
+# real config (seen 2026-12-10: an example teammate was copied into a fresh install).
+SKELETON = {"people": {"owner": {}, "people": {},
+                       "chat_orders": {"spaces": {}, "senders": [], "dms": [], "notes_space": "", "ignore_words": []}}}
+
+
+def _user(name):
+    d = _read(os.path.join(CONF, name + ".json"), None)
+    if d:
+        return d
+    if name in SKELETON:
+        return json.loads(json.dumps(SKELETON[name]))
+    return _example(name)
+
+
+def _run(argv, timeout=20):
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return r.returncode, (r.stdout or r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, str(e)
+
+
+# ------------------------------------------------------------------------------------------------ check
+def cmd_check(a):
+    rows = []
+
+    def row(what, ok, detail, need=True):
+        rows.append((("ok  " if ok else ("MISS" if need else "--  ")), what, detail))
+
+    row("python", sys.version_info >= (3, 9), platform.python_version())
+    for tool, need in (("tmux", True), ("git", True), ("claude", True), ("node", False), ("bwrap", False)):
+        p = shutil.which(tool) or (os.path.expanduser("~/.local/bin/claude") if tool == "claude" and
+                                   os.path.exists(os.path.expanduser("~/.local/bin/claude")) else None)
+        ver = (_run([p, "-V" if tool == "tmux" else "--version"])[1].splitlines() or [""])[0][:60] if p else "not found"
+        row(tool, bool(p), ver, need)
+    chrome = next((x for x in ("google-chrome", "chromium", "chromium-browser") if shutil.which(x)), None)
+    row("chrome/chromium (Teams sign-in)", bool(chrome), chrome or "not found", False)
+    try:
+        import cryptography  # noqa: F401
+        row("python cryptography (push)", True, "installed", False)
+    except ImportError:
+        row("python cryptography (push)", False, "pip install --user cryptography", False)
+    sysd = shutil.which("systemctl") and _run(["systemctl", "--user", "is-system-running"])[1] in ("running", "degraded")
+    row("systemd --user (services)", bool(sysd), "available" if sysd else "not available: use scripts/agentlord.sh",
+        False)
+    ms = shutil.which("msteams") or (os.path.expanduser("~/.local/bin/msteams")
+                                     if os.path.exists(os.path.expanduser("~/.local/bin/msteams")) else None)
+    row("msteams (Teams)", bool(ms), ms or "not installed", False)
+    if ms:
+        rc, out = _run([ms, "status", "--json"], 60)
+        try:
+            j = json.loads(out)
+            signed = bool(j.get("success") and ((j.get("messaging") or {}).get("available")
+                                                or (j.get("session") or {}).get("exists")))
+        except ValueError:
+            signed = False
+        row("Teams sign-in", signed, "signed in" if signed else "not signed in (msteams login)", False)
+    port = int(os.environ.get("DASH_PORT") or 8899)
+    s = socket.socket()
+    busy = s.connect_ex(("127.0.0.1", port)) == 0
+    s.close()
+    row("dashboard port %d" % port, not busy, "in use (set DASH_PORT to another port)" if busy else "free")
+    import claude_login
+    for d in config.claude_dirs():
+        ok, how = claude_login.check(d, fresh=True)
+        row("Claude login " + d, ok, how)
+    sec = os.path.join(CONF, "env.secret")
+    if os.path.exists(sec):
+        mode = stat.S_IMODE(os.stat(sec).st_mode)
+        row("config/env.secret", mode & 0o077 == 0, "mode %o%s" % (mode, "" if mode & 0o077 == 0 else
+                                                                   " (run: chmod 600 config/env.secret)"))
+    for n in ("owner", "brand", "connections", "people"):
+        row("config/%s.json" % n, os.path.exists(os.path.join(CONF, n + ".json")), "present" if
+            os.path.exists(os.path.join(CONF, n + ".json")) else "not yet", False)
+    cc = os.environ.get("CLAUDE_CONFIG_DIR") or ""
+    row("Claude folder of this session", True, cc or "~/.claude (Claude's default; CLAUDE_CONFIG_DIR not set)")
+    row("timezone (detected)", True, _tz())
+    row("OS", True, "%s %s" % (platform.system(), platform.release()))
+    w = max(len(r[1]) for r in rows)
+    for st, what, detail in rows:
+        print("%s  %-*s  %s" % (st, w, what, detail))
+    return 1 if any(r[0] == "MISS" for r in rows) else 0
+
+
+# ------------------------------------------------------------------------------------------------ config files
+def _tz():
+    try:
+        return open("/etc/timezone").read().strip()
+    except OSError:
+        p = os.path.realpath("/etc/localtime")
+        return p.split("zoneinfo/", 1)[1] if "zoneinfo/" in p else "UTC"
+
+
+def cmd_owner(a):
+    d = _user("owner")
+    d["name"] = a.name
+    d["timezone"] = a.tz or (d.get("timezone") if d.get("timezone") not in (None, "", "UTC") else _tz())
+    if a.claude_dir:
+        d["claude_config_dirs"] = [os.path.expanduser(x) for x in a.claude_dir]
+    _write("owner", d)
+    print("name=%s timezone=%s claude_config_dirs=%s" % (d["name"], d["timezone"], d.get("claude_config_dirs")))
+
+
+def cmd_brand(a):
+    d = _user("brand")
+    d["title"] = a.title
+    if a.sub is not None:
+        d["sub"] = a.sub
+    d.setdefault("short", a.title[:12])
+    _write("brand", d)
+
+
+def cmd_conn(a):
+    d = _user("connections")
+    c = d.setdefault("connections", {}).setdefault(a.id, {})
+    c["enabled"] = a.state == "on"
+    if a.alias:
+        c["alias"] = a.alias
+    if a.poll:
+        c["poll_s"] = a.poll
+    if a.notes_chat is not None:
+        c["notes_chat"] = a.notes_chat
+    _write("connections", d)
+    print(a.id, json.dumps(c))
+
+
+def cmd_safety(a):
+    import safety
+    profiles = {}
+    for n, mode in (("owner", a.owner), ("teammate", a.teammate), ("remote", a.remote)):
+        p = json.loads(json.dumps(safety.profile(n)))
+        if mode:
+            p["permission"] = mode
+        if a.limits == "suggested":
+            p["limits"] = json.loads(json.dumps(safety.SUGGESTED_LIMITS))
+        elif a.limits == "none":
+            p["limits"] = []
+        profiles[n] = p
+    ok, msg = safety.save({"profiles": profiles})
+    print(msg)
+    return 0 if ok else 1
+
+
+# ------------------------------------------------------------------------------------------------ Google Chat
+def _people():
+    return _user("people")
+
+
+def cmd_gchat_cred(a):
+    src = os.path.expanduser(a.path)
+    if not os.path.isfile(src):
+        print("no such file:", src)
+        return 1
+    dst = os.path.join(CONF, "local", "google-owner.json")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if os.path.abspath(src) != os.path.abspath(dst):
+        old = os.umask(0o077)
+        try:
+            shutil.copyfile(src, dst)
+        finally:
+            os.umask(old)
+    os.chmod(dst, 0o600)
+    d = _people()
+    d.setdefault("owner", {})["credentials"] = dst
+    _write("people", d)
+    print("credential copied to config/local/google-owner.json (mode 600); the bots refresh their own copy")
+
+
+def _gchat():
+    import gchat  # reads the credential path from people.json at import (cmd_gchat_cred sets it)
+    return gchat
+
+
+def cmd_gchat_spaces(a):
+    g = _gchat()
+    tok = None
+    n = 0
+    while True:
+        params = {"pageSize": 200}
+        if tok:
+            params["pageToken"] = tok
+        r = g.api("GET", "spaces", params=params)
+        for s in r.get("spaces") or []:
+            n += 1
+            print("%-28s %-14s %s" % (s["name"], s.get("spaceType") or s.get("type") or "", s.get("displayName") or
+                                      "(direct message)"))
+        tok = r.get("nextPageToken")
+        if not tok:
+            break
+    print("%d space(s)" % n)
+
+
+def _humans(g, space):
+    r = g.api("GET", space + "/members", params={"pageSize": 100})
+    return [m["member"]["name"] for m in r.get("memberships") or []
+            if (m.get("member") or {}).get("type") == "HUMAN"]
+
+
+def cmd_gchat_notes(a):
+    g = _gchat()
+    if a.create and not a.yes:
+        print("This would CREATE a new Google Chat space %r with only you in it. Ask the person first; if they say "
+              "yes, run again with --yes (or pick an existing one-person space with --space spaces/...)." % a.create)
+        return 3
+    if a.create:
+        s = g.api("POST", "spaces:setup", {"space": {"spaceType": "SPACE", "displayName": a.create}})
+        space = s["name"]
+        print("created", space, repr(a.create))
+    elif a.space:
+        space = a.space
+    else:
+        print("give --create \"<name>\" or --space spaces/...")
+        return 2
+    humans = _humans(g, space)
+    if len(humans) != 1:
+        print("%s has %d human member(s): a notes space must have only you in it" % (space, len(humans)))
+        return 1
+    d = _people()
+    d.setdefault("owner", {})["user"] = humans[0]
+    d.setdefault("chat_orders", {})["notes_space"] = space
+    _write("people", d)
+    print("notes space = %s, owner.user set (send `cc <task>` there to reach your Claude session)" % space)
+
+
+# ------------------------------------------------------------------------------------------------ Teams
+def cmd_teams_chats(a):
+    ms = shutil.which("msteams") or os.path.expanduser("~/.local/bin/msteams")
+    if not os.path.exists(ms):
+        print("msteams is not installed (INSTALL_WITH_AI.md Round 3b)")
+        return 1
+    print("%-48s %s" % ("48:notes", "your own notes chat (use with: setup.py conn teams on --notes-chat 48:notes)"))
+    for sub in (["favorites"], ["chats"]):
+        rc, out = _run([ms, *sub, "--json"], 90)
+        if rc:
+            continue
+        try:
+            d = json.loads(out)
+        except ValueError:
+            continue
+        items = next((v for v in d.values() if isinstance(v, list)), []) if isinstance(d, dict) else d
+        for c in items[:50]:
+            cid = c.get("conversationId") or c.get("id") or ""
+            name = c.get("displayName") or c.get("topic") or c.get("title") or ""
+            print("%-48s %s" % (cid, name))
+        return 0
+    print("could not list chats (try: msteams login)")
+    return 1
+
+
+def cmd_folder(a):
+    """Create a worker folder (e.g. ~/agentlord-work) inside the home folder."""
+    p = os.path.abspath(os.path.expanduser(a.path))
+    home = os.path.expanduser("~")
+    if not p.startswith(home + os.sep):
+        print("only folders inside your home folder:", p)
+        return 1
+    os.makedirs(p, exist_ok=True)
+    print("folder ready:", p)
+
+
+def cmd_telegram_pair(a):
+    import secrets as _s
+    code = "pair-" + _s.token_hex(3)
+    config.set_secret("TELEGRAM_PAIR_CODE", code)
+    print("TELEGRAM_PAIR_CODE stored in config/env.secret; send this to your bot once:", code)
+
+
+def cmd_secrets(a):
+    path = os.path.join(CONF, "env.secret")
+    if not os.path.exists(path):
+        print("config/env.secret does not exist yet (copy config/env.example, then chmod 600)")
+        return 1
+    for k, v in sorted(config.env().items()):
+        print("%-28s %s" % (k, "set" if v else "empty"))
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    print("mode %o%s" % (mode, "" if mode & 0o077 == 0 else "  (run: chmod 600 config/env.secret)"))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = p.add_subparsers(dest="cmd", required=True)
+    sp.add_parser("check")
+    x = sp.add_parser("owner")
+    x.add_argument("name")
+    x.add_argument("--tz")
+    x.add_argument("--claude-dir", action="append")
+    x = sp.add_parser("brand")
+    x.add_argument("title")
+    x.add_argument("--sub")
+    x = sp.add_parser("conn")
+    x.add_argument("id", choices=["gchat", "teams", "telegram"])
+    x.add_argument("state", choices=["on", "off"])
+    x.add_argument("--alias")
+    x.add_argument("--poll", type=int)
+    x.add_argument("--notes-chat")
+    x = sp.add_parser("safety")
+    x.add_argument("--owner", choices=["bypass", "acceptEdits", "default", "plan"])
+    x.add_argument("--teammate", choices=["bypass", "acceptEdits", "default", "plan"])
+    x.add_argument("--remote", choices=["bypass", "acceptEdits", "default", "plan"])
+    x.add_argument("--limits", choices=["suggested", "none"])
+    x = sp.add_parser("gchat-cred")
+    x.add_argument("path")
+    sp.add_parser("gchat-spaces")
+    x = sp.add_parser("gchat-notes")
+    x.add_argument("--create")
+    x.add_argument("--yes", action="store_true", help="the person agreed to create the space")
+    x.add_argument("--space")
+    sp.add_parser("teams-chats")
+    sp.add_parser("telegram-pair")
+    x = sp.add_parser("folder")
+    x.add_argument("path")
+    sp.add_parser("secrets")
+    a = p.parse_args()
+    return globals()["cmd_" + a.cmd.replace("-", "_")](a) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -319,6 +319,7 @@ def start_worker(name, account=ACCOUNT, profile="teammate", level=None):
         f.write("#!/bin/bash -l\n"
                 f"cd {shlex.quote(CWD)}\n"
                 f"{claude_login.env_line(cdir)}\n"
+                f". {shlex.quote(os.path.join(bridge.DIR, 'scripts', 'claude-env.sh'))}\n"
                 f"export AGENT_PROFILE={profile} AGENT_SESSION={name}\n"
                 f"{line}\n"
                 'echo "Claude exited ($?)."\n'

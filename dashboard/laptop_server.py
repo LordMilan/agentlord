@@ -157,7 +157,42 @@ def unit_states():
     res = {}
     for b in blocks:
         res[b.get("Id", "").replace(".service", "")] = b
+    for name, b in script_states().items():  # no systemd unit running it: scripts/agentlord.sh may run it
+        cur = res.get(name) or {}
+        if cur.get("ActiveState") != "active":
+            res[name] = dict(cur, **b)
     return res
+
+
+# scripts/agentlord.sh (no systemd): unit -> its pid file name in run/pids/
+SCRIPT_PIDS = {"bot-dashboard": "dashboard", "bot-gchat": "gchat-bridge", "bot-chat-orders": "chat-orders",
+               "bot-teams-requests": "teams-requests", "bot-teams": "teams-keeper", "bot-telegram": "telegram"}
+SCRIPT_FILES = {"dashboard": "laptop_server.py", "gchat-bridge": "gchat_bridge.py", "chat-orders": "chat_orders.py",
+                "teams-requests": "teams_mediator.py", "teams-keeper": "teams_keeper.py",
+                "telegram": "telegram_bridge.py"}
+
+
+def script_states():
+    """Bots started by scripts/agentlord.sh, shown like running units (pid file + the pid really runs that script);
+    bot-tmux = the KEEPER tmux session that script starts."""
+    out = {}
+    for unit, pn in SCRIPT_PIDS.items():
+        try:
+            with open(os.path.join(RUN, "pids", pn + ".pid")) as f:
+                pid = int(f.read().strip())
+            args = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True,
+                                  timeout=5).stdout  # ps, not /proc: macOS has no /proc
+            ok = SCRIPT_FILES[pn] in args
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            continue
+        if ok:
+            out[unit] = {"Id": unit + ".service", "ActiveState": "active", "SubState": "running (scripts/agentlord.sh)",
+                         "MainPID": str(pid), "LoadState": "loaded", "UnitFileState": "agentlord.sh"}
+    if os.path.isdir(os.path.join(RUN, "pids")) and \
+            subprocess.run(["tmux", "has-session", "-t", "=KEEPER"], capture_output=True).returncode == 0:
+        out["bot-tmux"] = {"Id": "bot-tmux.service", "ActiveState": "active", "SubState": "running (KEEPER session)",
+                           "LoadState": "loaded", "UnitFileState": "agentlord.sh"}
+    return out
 
 
 def marker(name):
@@ -326,7 +361,11 @@ def lease_status():
         chat = {"active": m.group(1), "seq": int(m.group(2)),
                 "beat_age_s": int(m.group(3)) + int(now - _lease["at"]), "read_ago_s": int(now - _lease["at"])}
     confirmed = c.get("confirmed", 0)
-    if chat is None and not conf.get("message") and confirmed:
+    import lease
+    single = lease.single(conf)
+    if chat is None and single:  # one computer, no phone: no lease needed, every bot runs here
+        chat = {"active": "laptop", "seq": 0, "beat_age_s": 0, "read_ago_s": 0, "local": True, "single": True}
+    elif chat is None and not conf.get("message") and confirmed:
         # single machine without a Chat lease message: the local heartbeat (bot-host cache) is the beat
         chat = {"active": c.get("active") or "laptop", "seq": c.get("seq") or 0,
                 "beat_age_s": int(now - confirmed), "read_ago_s": 0, "local": True}
@@ -336,7 +375,8 @@ def lease_status():
         "releasing": c.get("releasing_until", 0) > now,
         "failover_s": conf.get("failover_s", 600), "pins": conf.get("pins") or {},
         "auto_take_weekdays": conf.get("auto_take_weekdays", True),
-        "chat": chat, "status_text": _lease["text"],
+        "chat": chat, "single": single,
+        "status_text": "single machine: no lease needed, every bot runs here" if single else _lease["text"],
         "job": {"what": _job["what"], "running": bool(_job["what"]) and not _job["done"],
                 "age_s": int(now - _job["started"]) if _job["started"] else None,
                 "rc": _job["rc"], "out": _job["out"][-600:]},
