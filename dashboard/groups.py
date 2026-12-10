@@ -330,9 +330,13 @@ def claude_account(acc):
     d = _load_json(os.path.join(cdir, ".claude.json"), {}) or _load_json(HOME + "/.claude.json", {})
     o = d.get("oauthAccount") or {}
     cr = _load_json(os.path.join(cdir, ".credentials.json"), {}).get("claudeAiOauth") or {}
-    live = bool(cr.get("refreshToken")) and (cr.get("refreshTokenExpiresAt") or 0) / 1000 > time.time()
     exp = (cr.get("refreshTokenExpiresAt") or 0) / 1000 or None
-    return {"slot": acc, "login": o.get("emailAddress"), "live": live, "exp": exp}
+    try:  # the real check (also the macOS Keychain): core/claude_login.py, cached
+        import claude_login
+        live, how = claude_login.check(cdir)
+    except Exception as e:
+        live, how = bool(cr.get("refreshToken")) and (exp or 0) > time.time(), "file check (%s)" % e
+    return {"slot": acc, "login": o.get("emailAddress"), "live": live, "exp": exp, "dir": cdir, "how": how}
 
 
 # limits written in the worker rules; each must still be found in the rule text (honest check, shown in the UI)

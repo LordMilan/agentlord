@@ -9,6 +9,11 @@ group chats in GROUPS) with the msteams CLI. A new ask is typed into that person
 block (core/perms.py, workspace "client"). Claude writes each Teams reply to <dir>/teams-out/<ask>-<n>.md and a
 question for the owner to <ask>.need; this bot posts the replies in Teams and turns a .need into Telegram + Needs you
 (run/teams-needs.json). The owner answers a .need from the dashboard (or Telegram /use <session>).
+ALLOWLIST (core/access.py): only the people in workspaces.client.people reach a worker. 1:1 chats are opened only
+with them; in a group chat a message from anyone else is ignored (logged to run/access.log, no reply).
+Each person's session runs in the safety profile's permission mode ("remote" profile on a remote executor, else
+"teammate"; default = ask), made stricter by the person's level; never bypass unless the owner chose it.
+No Claude login on the executor = the session is not started (NOLOGIN) and the dashboard shows "Needs you".
 State: run/teams-mediator.json. Log: teams-mediator.log. Off switch: touch <repo>/teams-mediator.off"""
 import base64, html, json, os, re, shlex, subprocess, sys, time
 
@@ -21,6 +26,9 @@ import perms  # noqa: E402
 import teams_quote  # noqa: E402
 import lessons  # noqa: E402
 import schedules  # noqa: E402
+import access  # noqa: E402
+import claude_login  # noqa: E402
+import safety  # noqa: E402
 
 STATE = os.path.join(ROOT, "run", "teams-mediator.json")
 NEEDS = os.path.join(ROOT, "run", "teams-needs.json")
@@ -45,9 +53,28 @@ REMOTE_HOST = remote.load().get("host") or ""
 REMOTE = remote.agent_dir()
 OUT = REMOTE + "/teams-out"
 # the control script: installed in REMOTE on the remote host; run from the repo when the executor is local
-CTL = "AGENT_DIR=%s AGENTLORD_OWNER=%s bash %s" % (
-    REMOTE, shlex.quote(config.owner_name()),
+CTL = "AGENT_DIR=%s AGENTLORD_OWNER=%s %sbash %s" % (
+    REMOTE, shlex.quote(config.owner_name()), remote.worker_env(EXECUTOR != "remote"),
     (REMOTE + "/remote-agent.sh") if EXECUTOR == "remote" else shlex.quote(os.path.join(ROOT, "deploy", "workspace", "remote-agent.sh")))
+PROFILE = "remote" if EXECUTOR == "remote" else "teammate"
+
+
+def ctl(who_key):
+    """CTL with the Claude permission mode for this person's session: the safety profile's mode (Settings > Safety,
+    default "default" = ask), made stricter by the person's level (core/access.py)."""
+    mode = access.clamp(safety.profile(PROFILE)["permission"], access.level(WS_ID, who_key) if who_key else "read-only")
+    return "AGENT_PERMISSION=%s %s" % (mode, CTL)
+
+
+def no_login(out, who):
+    """remote-agent.sh said NOLOGIN: flag it for the owner (dashboard Needs you), nothing goes to the teammate."""
+    d = (out.split("NOLOGIN", 1)[1].strip().splitlines() or ["~/.claude"])[0]
+    where = "this computer" if EXECUTOR != "remote" else (REMOTE_HOST or "the remote machine")
+    e = claude_login.flag(d, where=where, who=who, why="remote-agent.sh: NOLOGIN")
+    log("no Claude login on", where, "for", d, "- ask from", who, "waits")
+    if len(e.get("waiting") or []) <= 1:
+        tg(e["hint"])
+    return False
 PREFIX = _WS.get("session_prefix") or "CLIENT-teams-"
 ME = config.owner_name()
 
@@ -226,12 +253,17 @@ def simulations(st):
         except Exception:
             continue
         m = {"id": str(int(time.time() * 1000)), "content": d["text"], "sender": {"displayName": "sim"}}
-        deliver(st, "sim-" + d["who"], d["who"], d.get("space"), [m], sim=True)
+        deliver(st, "sim-" + d["who"], d["who"], d.get("space"), [m], sim=True)  # deliver() rejects unknown keys
 
 
 def deliver(st, ckey, sender, space, msgs, sim=False):
+    """Hand messages to the person's session. sender = the person's key (config), never None here: the allowlist in
+    poll() keeps everyone else out."""
+    if not sender or sender not in PEOPLE:
+        access.denied("teams", sender or mine(msgs[-1])[1], "not in workspaces.%s.people" % WS_ID, text_of(msgs[-1]))
+        return True  # handled (ignored): the cursor moves on
     who = (perms.load()["orgs"].get(WS_ID, {}).get("directory", {}).get(sender, {}).get("name") if sender else None) or \
-        (mine(msgs[-1])[1] or "a teammate")
+        (_WS.get("people", {}).get(sender, {}) or {}).get("name") or sender
     ask_id = "t%d" % int(time.time())
     while ask_id in st.get("asks", {}) or ask_id in st.get("done", {}):
         ask_id = "t%d" % (int(ask_id[1:]) + 1)
@@ -241,23 +273,31 @@ def deliver(st, ckey, sender, space, msgs, sim=False):
         tg("could not reach the executor for %s's Teams ask (%s): %s" % (who, err, text[:200]))
         return False
     sess = PREFIX + re.sub(r"[^a-z0-9-]", "", ckey.lower())
-    rc, out = ws("%s -s %s status" % (CTL, sess), 90)
+    C = ctl(sender)
+    rc, out = ws("%s -s %s status" % (C, sess), 90)
     first = "stopped" in out
     if first:
-        rc, out = ws("mkdir -p %s && %s new %s" % (OUT, CTL, sess), 120)
+        rc, out = ws("mkdir -p %s && %s new %s" % (OUT, C, sess), 120)
+        if "NOLOGIN" in out:
+            return no_login(out, who)  # retried next round once the owner logged in
         if "OK" not in out and "EXISTS" not in out:
             tg("could not start %s: %s" % (sess, out[-200:]))
             return False
     b64 = base64.b64encode(prompt(ask_id, who, space, text, first).encode()).decode()
-    rc, out = ws("%s -s %s send %s" % (CTL, sess, b64), 300)
+    rc, out = ws("%s -s %s send %s" % (C, sess, b64), 300)
+    if "NOLOGIN" in out:
+        return no_login(out, who)
     if rc or "OK" not in out:
         tg("could not hand %s's Teams ask to %s: %s" % (who, sess, out[-200:]))
         return False
-    st.setdefault("asks", {})[ask_id] = {"conv": None if sim else (st["conv"].get(sender) if sender else GROUPS.get(ckey[6:], {}).get("conv")),
+    st.setdefault("asks", {})[ask_id] = {"conv": None if sim else (GROUPS.get(ckey[6:], {}).get("conv") if ckey.startswith("group-")
+                                                                   else st["conv"].get(sender)),
                                          "sim": sim, "replies": [],
-                                         "who": who, "session": sess, "t": int(time.time()), "text": text[:300],
+                                         "who": who, "key": sender, "session": sess, "t": int(time.time()), "text": text[:300],
                                          "sent": 0, "space": space,
                                          "first": min(int(m.get("id") or 0) for m in msgs) // 1000}
+    if first and EXECUTOR == "remote":  # a session started there: its login works (local ones clear themselves)
+        claude_login.clear_where(REMOTE_HOST or "the remote machine")
     log("ask", ask_id, "from", who, "->", sess, repr(text[:80]))
     # no Telegram for a new ask, only for Needs you / failures
     return True
@@ -397,7 +437,7 @@ def relay_context(st, conv, msgs):
     text = "\n\n".join(text_of(m) for m in msgs)[:6000]
     msg = ("Context for ask %s (%s is replying in this Teams chat himself right now, so do NOT write a reply file "
            "for this unless %s asks): new Teams message from %s:\n\"\"\"\n%s\n\"\"\"" % (k, ME, ME, a.get("who"), text))
-    rc, out = ws("%s -s %s send %s" % (CTL, a["session"], base64.b64encode(msg.encode()).decode()), 300)
+    rc, out = ws("%s -s %s send %s" % (ctl(a.get("key")), a["session"], base64.b64encode(msg.encode()).decode()), 300)
     log("context to", a["session"], "for", k, "ok" if (not rc and "OK" in out) else "FAILED " + out[-120:])
 
 
@@ -430,6 +470,14 @@ def poll(st, dry=False):
         if not new:
             continue
         theirs = [m for m in new if not mine(m)[0] and text_of(m)]
+        if sender is None:  # group chat: ALLOWLIST, only people the owner added reach a worker
+            ok_ = [m for m in theirs if access.teams_key(m.get("sender"), WS_ID)]
+            for m in theirs:
+                if m not in ok_:
+                    access.denied("teams", mine(m)[1], "not in workspaces.%s.people" % WS_ID, text_of(m))
+            theirs = ok_
+            if theirs:
+                sender = access.teams_key(theirs[-1].get("sender"), WS_ID)
         for m in theirs:  # Teams "reply with quote": tell Claude which part is quoted and which is his reply
             earlier = [(ME if mine(x)[0] else (x.get("sender") or {}).get("displayName", "?"), text_of(x))
                        for x in ms if int(x.get("id") or 0) < int(m.get("id") or 0)]

@@ -1932,6 +1932,10 @@ function gRules(g){
   h+=g.rules.map((r,i)=>'<details class="panel gx-rule"'+(i===0?' open':'')+'><summary><b>'+esc(r.title)+'</b><small>'+esc(r.when)+'</small></summary><pre class="gx-pre">'+esc(r.text)+'</pre></details>').join('');
   return h;
 }
+/* Claude config folders the workers may use, each with its login state (core/claude_login.py) */
+function cdirRows(a){return (a.claude.accounts||[]).map(x=>aRow(x.live?'✅':'⛔','Claude folder '+esc(x.slot),'<code>'+esc(x.dir||'')+'</code> '+
+  (x.live?'<span class="chip run">logged in</span>':'<span class="chip bad">NOT logged in</span>'),
+  x.live?esc(x.how||''):'run <code>'+(x.dir?'CLAUDE_CONFIG_DIR='+esc(x.dir)+' ':'')+'claude</code> and /login, or set the right folder in config/owner.json (claude_config_dirs). Workers do not start until it is logged in.')).join('');}
 function aRow(ic,title,val,sub,attr){return '<div class="gx-ar"'+(attr||'')+'><span class="gx-ai">'+ic+'</span><div class="gx-at"><div class="gx-ak">'+title+'</div><div class="gx-av2">'+val+'</div>'+(sub?'<small>'+sub+'</small>':'')+'</div></div>';}
 function gAccess(g){
   const a=g.access; if(a.scope)return gAccessScoped(g); let h='';
@@ -1940,7 +1944,7 @@ function gAccess(g){
   h+='<div class="panel"><div class="sub-h">How a worker starts</div>'+
     aRow('📁','Start folder','<code>'+esc(a.start_folder)+'</code>','where it opens; it can still go anywhere')+
     aRow('🔓','Permissions',esc(a.permission_mode))+
-    aRow('🤖','Claude account',cl?'account '+esc(cl.slot)+(cl.login?' · '+esc(cl.login):''):'none logged in','tries accounts '+esc((a.claude.order||[]).join(', then '))+'; runs as '+esc(a.runs_as),' data-login="claude"')+'</div>';
+    aRow('🤖','Claude account',cl?'account '+esc(cl.slot)+(cl.login?' · '+esc(cl.login):''):'none logged in','tries accounts '+esc((a.claude.order||[]).join(', then '))+'; runs as '+esc(a.runs_as),' data-login="claude"')+cdirRows(a)+'</div>';
   h+='<div class="panel"><div class="sub-h">Repos and folders</div>'+
     aRow('📦',(a.repos.label||'Repos')+' in '+esc(a.repos.root),'<div class="gx-tags">'+a.repos.main.map(r=>'<span class="gx-tag">'+esc(r)+'</span>').join('')+'</div>',
       a.repos.copies?'plus '+a.repos.copies+' worktrees and extra copies':'')+
@@ -1969,7 +1973,7 @@ function gAccessScoped(g){
   const cl=a.claude.accounts.find(x=>x.slot===a.claude.used);
   h+='<div class="panel"><div class="sub-h">How a worker starts</div>'+
     aRow('📁','Start folder','<code>'+esc(a.start_folder)+'</code>')+
-    aRow('🤖','Claude account',cl?'account '+esc(cl.slot)+(cl.login?' · '+esc(cl.login):''):'none logged in','tries accounts '+esc((a.claude.order||[]).join(', then ')),' data-login="claude"')+'</div>';
+    aRow('🤖','Claude account',cl?'account '+esc(cl.slot)+(cl.login?' · '+esc(cl.login):''):'none logged in','tries accounts '+esc((a.claude.order||[]).join(', then ')),' data-login="claude"')+cdirRows(a)+'</div>';
   const aws=a.aws.filter(o=>sc.allowed_aws.includes(o.key||o.login));
   h+='<div class="panel"><div class="sub-h">Allowed</div>'+
     aRow('📦',(a.repos.label||'Repos')+' in '+esc(a.repos.root),'<div class="gx-tags">'+a.repos.main.map(r=>'<span class="gx-tag">'+esc(r)+'</span>').join('')+'</div>','new repos of the allowed orgs may be cloned here')+

@@ -1516,6 +1516,26 @@ def build(cfg):
                      src="login", t=t0, act=t0, live=False, live_s=int(now - t0))
             workers.append(c)
             needs.append(nm)
+    # A worker could not start: Claude is not logged in for its config dir (core/claude_login.py)
+    try:
+        _safety()
+        import claude_login
+        for k, e in sorted(claude_login.needs().items()):
+            nm = "LOGIN-CLAUDE-%d" % int(e.get("since") or 0)
+            if nm in dis:
+                continue
+            waiting = ", ".join(e.get("waiting") or [])
+            q = e.get("hint") or "Claude is not logged in"
+            c = _card(cfg, nm, {}, "needs you", {}, now, host)
+            t0 = int(e.get("t") or e.get("since") or now)
+            c.update(id="login:" + nm, kind="alarm", who="Claude login", short="Claude login · " + str(e.get("where")),
+                     where=str(e.get("where") or host), ask="Claude login", title="Claude is not logged in",
+                     question=q + ((" Waiting: " + waiting + ".") if waiting else ""), context="",
+                     src="login", t=t0, act=t0, live=False, live_s=int(now - t0))
+            workers.append(c)
+            needs.append(nm)
+    except Exception:
+        pass
     # Teams asks (bots/teams_mediator.py) are order cards like Chat ones
     try:
         import teams_view
@@ -1913,10 +1933,23 @@ def resume(cfg, name, text=None):
         claude = "claude"
     script = os.path.join(cfg["bot_dir"], "orders", name + "-resume.sh")
     prof = resume_profile(cfg, name)  # worker safety: same profile as when it started
-    line = _safety().launch_line(prof, cwd, cdir, extra=["--resume", sid], claude=claude)
+    sf = _safety()
+    import claude_login  # core/ is on sys.path after _safety()
+    ok, why = claude_login.guard(cdir, who=name)
+    if not ok:
+        return False, why
+    p = dict(sf.profile(prof))
+    if prof != "owner":  # a teammate's worker keeps the person's level (core/access.py): never looser than at start
+        try:
+            import access
+            lv = json.load(open(os.path.join(cfg["bot_dir"], "orders", name + "-session.json"))).get("level") or "read-only"
+        except Exception:
+            lv = "read-only"
+        p["permission"] = access.clamp(p["permission"], lv)
+    line = sf.launch_line(prof, cwd, cdir, extra=["--resume", sid], claude=claude, prof=p)
     with open(script, "w") as f:
-        f.write("#!/bin/bash -l\ncd %s\nexport CLAUDE_CONFIG_DIR=%s\nexport AGENT_PROFILE=%s AGENT_SESSION=%s\n%s\n"
-                'echo "Claude exited ($?)."\nexec bash -l\n' % (shlex.quote(cwd), shlex.quote(cdir), prof, name, line))
+        f.write("#!/bin/bash -l\ncd %s\n%s\nexport AGENT_PROFILE=%s AGENT_SESSION=%s\n%s\n"
+                'echo "Claude exited ($?)."\nexec bash -l\n' % (shlex.quote(cwd), claude_login.env_line(cdir), prof, name, line))
     os.chmod(script, 0o700)
     _resume_rate[name] = time.time()
     rc, out = _tmux(cfg, "new-session", "-d", "-s", name, "-x", "200", "-y", "50", script)

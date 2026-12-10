@@ -148,18 +148,35 @@ def key_of(org, name):
     return hits[0] if len(hits) == 1 else None
 
 
-def effective(org, key):
-    """{perm: (on, source)}; source = 'own' (person switch), a group name, or 'default'."""
+def effective(org, key, level=None):
+    """{perm: (on, source)}; source = 'own' (person switch), a group name, 'level <x>' or 'default'.
+    level (core/access.py: read-only / changes / full, set per person in the config) is the baseline instead of
+    DEFAULT; "read-only" also caps the write switches that only a group would turn on (an own switch still wins)."""
+    import access
     own = (org.get("people") or {}).get(key) or {}
+    base = access.LEVEL_PERMS.get(level) or DEFAULT
     out = {}
     for p in PERMS:
         if p in own:
             out[p] = (bool(own[p]), "own")
             continue
+        if level == "read-only" and p in access.WRITES:
+            out[p] = (False, "level read-only")
+            continue
         src = next(((g.get("name") or gid) for gid, g in (org.get("groups") or {}).items()
                     if key in (g.get("members") or []) and (g.get("perms") or {}).get(p)), None)
-        out[p] = (True, src) if src else (DEFAULT[p], "default")
+        out[p] = (True, src) if src else (base[p], ("level " + level) if level in access.LEVEL_PERMS else "default")
     return out
+
+
+def _level(oid, key):
+    """The person's configured level (core/access.py), or None when the owner did not set one."""
+    try:
+        import access
+        p = access.person(oid, key)
+        return p["level"] if p and p.get("level_set") else None
+    except Exception:
+        return None
 
 
 def _envs(org, kind):
@@ -194,7 +211,9 @@ def view():
                        for gid, g in o["groups"].items()],
             "people": [{"key": k, "name": nm(k),
                         "groups": [g.get("name", gid) for gid, g in o["groups"].items() if k in (g.get("members") or [])],
-                        "perms": {p: {"on": v[0], "src": v[1]} for p, v in effective(o, k).items()}} for k in ppl]})
+                        "level": _level(oid, k) or "",
+                        "perms": {p: {"on": v[0], "src": v[1]} for p, v in effective(o, k, _level(oid, k)).items()}}
+                       for k in ppl]})
     return {"orgs": orgs, "updated": d.get("updated")}
 
 
@@ -252,7 +271,8 @@ def block(sender, org_id="work", space=None):
     d = load()
     o = d["orgs"].get(org_id) or new_org(org_id, "", [], [])
     k = key_of(o, sender)
-    e = effective(o, k) if k else {p: (DEFAULT[p], "default") for p in PERMS}
+    lv = _level(org_id, k or sender)
+    e = effective(o, k, lv) if k else {p: (access_level_perms(lv)[p], "default") for p in PERMS}
     topic = []
     for tr in o.get("topic_rules") or []:
         m = (o.get("directory") or {}).get(tr.get("member"), {})
@@ -284,7 +304,20 @@ def block(sender, org_id="work", space=None):
              "`waiting on %s: <question>` (that puts it in Needs you), tell %s politely to wait, do the allowed parts "
              "meanwhile, and continue when the answer arrives here." % (me, me, sender))
     L.extend(topic)
+    try:  # the person's level + the owner's extra rules for them (config, core/access.py)
+        import access
+        L.append(access.prompt_block(org_id, k or sender).rstrip())
+    except Exception:
+        pass
     return "\n".join(L) + "\n"
+
+
+def access_level_perms(lv):
+    try:
+        import access
+        return access.LEVEL_PERMS.get(lv) or DEFAULT
+    except Exception:
+        return DEFAULT
 
 
 def _cli(a):

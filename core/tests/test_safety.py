@@ -267,7 +267,8 @@ class WorkerScripts(Base):
             import chat_orders as co
         except (Exception, SystemExit) as e:  # people.json etc. missing on a fresh clone
             self.skipTest("chat_orders not importable: %s" % e)
-        with mock.patch.object(bridge, "DIR", self.tmp), mock.patch.object(bridge, "tmux", return_value=(0, "")) as tm:
+        with mock.patch.object(bridge, "DIR", self.tmp), mock.patch.object(bridge, "tmux", return_value=(0, "")) as tm, \
+                mock.patch.object(co.claude_login, "check", return_value=(True, "test")):
             self.assertIsNone(co.start_worker("ORDER-0001", "1"))
             tm.assert_called_once()
             sess = json.load(open(os.path.join(self.tmp, "orders", "ORDER-0001-session.json")))

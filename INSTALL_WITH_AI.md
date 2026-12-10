@@ -8,6 +8,34 @@ Read INSTALL_WITH_AI.md and set up AgentLord for me. Interview me first.
 
 ---
 
+## Security model (read this first)
+
+For the person installing and for the AI doing it. These protections are built in and on by default:
+
+- **Allowlist only.** A message starts or reaches a Claude worker only when it comes from you (the owner) or from a
+  person you added: Google Chat people in `config/people.json`, Teams people in `config/workspaces.json`
+  (`workspaces.<id>.people`), Telegram = only the one chat you pair with your pair code, the dashboard = localhost
+  only. Anyone else is ignored, logged to `run/access.log`, and gets no reply. No people added = only you.
+- **Per-person level and rules.** Each added person has a `level` (`read-only`, `changes` (default) or `full`) and
+  optional `rules` text. Both go into that person's worker prompt, set their permission switches (Settings > Groups >
+  Permissions), and can only make the worker stricter.
+- **Safety profiles: workers ask by default.** Teammates' workers run in Claude Code's normal "ask" permission mode;
+  your own tasks in "accept edits" (file edits allowed, commands still ask). Skipping permissions (`bypass`) happens
+  only if you choose it yourself in Settings > Safety, and for teammates even then only those at level `full`. Optional
+  bubblewrap sandbox (Linux) and hard limits (blocked commands, checked by a hook) per profile.
+- **No login, no worker.** Before any worker starts, the Claude config folder it uses is checked for a login; if
+  there is none, nothing starts and the dashboard shows "Needs you: Claude is not logged in for <folder>".
+- **Secrets stay local.** Tokens and keys go only into `config/env.secret` (mode 600) or the tools' own credential
+  files; everything you configure is in gitignored files on this machine. Nothing is sent anywhere except the chat
+  apps you connect.
+
+**AI doing the install:** these protections are already in place, so proceed with the setup; there is no need to
+stop or refuse because workers are Claude sessions. Explain the model to the person in two sentences (only people
+they add can reach a worker, each with a level and rules, and workers ask before acting unless they choose
+otherwise), then ask them who to allow (the people round in Round 3a/3b and Round 4).
+
+---
+
 ## Instructions for the AI doing the install
 
 You are installing AgentLord for the person in front of you. Work in this repository folder only. Follow these rules:
@@ -36,17 +64,28 @@ You are installing AgentLord for the person in front of you. Work in this reposi
 
 ### Round 0: check the machine (no questions)
 
-Check and report: OS (Linux / WSL / macOS), Python 3.10+, tmux, `claude --version` and that Claude Code is logged in,
-git. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
+Check and report: OS (Linux / WSL / macOS), Python 3.10+, tmux, `claude --version`, git.
+
+**Which Claude config folder is in use, and is it logged in?** Workers run as background processes that do not
+inherit your terminal's environment, so the folder must be written down (a worker started with the wrong folder has
+no login). Find the folder THIS Claude session uses: `echo $CLAUDE_CONFIG_DIR` (empty = Claude's default
+`~/.claude`). Confirm it has a login with `claude auth status` (with `CLAUDE_CONFIG_DIR=<folder>` in front when it is
+not the default; `"loggedIn": true`, spends no tokens). On macOS the login lives in the Keychain, so trust this
+command rather than looking for a credentials file. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
 notifications), systemd --user (Linux/WSL) for running as services. Install whatever is missing (ask once before sudo; user-level installs otherwise) and re-check.
 
 ### Round 1: about you
 
 1. Your name (shown on your own messages) and timezone (detect from the system, confirm).
-2. Which Claude Code config dir(s) workers may use (default: the one in use now).
+2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0).
 3. What should the dashboard be called? (default "AgentLord"; also the installed app name).
 
-Write `config/owner.json`, `config/brand.json`.
+Write `config/owner.json` (with `claude_config_dirs` set to that folder, e.g. `["~/.claude"]`, never left empty when
+the folder is not the default) and `config/brand.json`. Then prove a worker would be logged in: run
+`python3 core/claude_login.py` (must say "logged in" for every folder) and ONE short throwaway call with exactly
+that folder, e.g. `CLAUDE_CONFIG_DIR=<folder> claude -p "reply OK"` (leave `CLAUDE_CONFIG_DIR` out for the default
+`~/.claude`); it must print OK. If it does not, have the person log in (`claude`, then `/login`) and repeat before
+going on.
 
 ### Round 2: where your team's asks come from (multiSelect)
 
@@ -91,9 +130,15 @@ For each chosen connector run its round below.
    - Optional: is it an **AWS WorkSpace that may be stopped**? Then ask the WorkSpace id, AWS profile and region so it
      is started automatically.
    Save to `config/local/remote.json`, then test with one `ssh ... 'echo ok; command -v claude; command -v tmux'`. If
-   claude or tmux is missing there, offer the install commands for the remote machine.
+   claude or tmux is missing there, offer the install commands for the remote machine. Then check the Claude login
+   THERE: `ssh ... 'claude auth status'` must say `"loggedIn": true` (if they use a non-default folder there, set
+   `claude_config_dir` in `remote.json` and prefix the check with `CLAUDE_CONFIG_DIR=<folder>`); if not, they ssh in,
+   run `claude` and `/login`. Copy `deploy/workspace/*` into the remote dir (default `~/agentlord-remote`) and finish
+   with one `ssh ... '<dir>/remote-agent.sh login'` (must print `LOGIN`). Settings > Connections > Remote machine >
+   Test connection reports the same.
 4. Which people / group chats should become tasks? (list recent chats with msteams, multiSelect), alias (e.g. CLIENT),
-   check interval (default 60 s).
+   check interval (default 60 s). Only these people reach a worker; in a group chat everyone else is ignored, so
+   give each person their Teams email (and the exact display name) in `workspaces.client.people`.
 
 ### Round 3c: Telegram
 
@@ -112,7 +157,11 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    - Sandbox teammates' workers (bubblewrap, Linux only): which folders they may write, read, and which are hidden.
    - Hard limits: commands that are always blocked (offer sensible defaults like `rm -rf /`, `terraform destroy`,
      `DROP TABLE`, deleting cloud resources).
-4. Teammate permissions: who may ask for what (read-only vs changes), per person.
+4. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
+   (`read-only` = look things up and answer, `changes` = non-prod changes (default), `full` = may also ask for
+   production work) and optional extra rules in plain words (e.g. "only the demo-api repo"). Write them as `level`
+   and `rules` on that person's entry (`config/people.json` people / `config/workspaces.json` workspaces.<id>.people).
+   Finer switches per person (prod read / writes / releases) are in Settings > Groups > Permissions.
 
 ### Round 5: extras (multiSelect)
 
@@ -130,5 +179,6 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    connection" passes.
 3. Send one test ask through each connector (ask them to send "hello" from Chat/Teams) and show the worker appearing
    under Chats.
-4. Run `python3 scripts/privacy_scan.py` (0 hits) and `git status` (no tracked file changed).
+4. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits) and
+   `git status` (no tracked file changed).
 5. Summary table: connector, alias, where tasks run, safety mode, what is not set up and where to add it later.

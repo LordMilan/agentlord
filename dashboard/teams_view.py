@@ -36,9 +36,22 @@ def _script(name):
     return _remote()[1] + "/" + name
 
 
-def _ctl():
-    """deploy/workspace/remote-agent.sh with the agent dir and the owner's name (used in the worker rules)."""
-    return "AGENT_DIR=%s AGENTLORD_OWNER=%s bash %s" % (_remote()[1], shlex.quote(config.owner_name()), _script("remote-agent.sh"))
+def _env():
+    """Which Claude config dir the Teams workers use (core/remote.py worker_env)."""
+    import remote
+    return remote.worker_env(_local())
+
+
+def _ctl(key=None):
+    """deploy/workspace/remote-agent.sh with the agent dir, the owner's name (used in the worker rules), the Claude
+    config dir and the person's permission mode (safety profile made stricter by their level; never bypass unless
+    the owner chose it in Settings > Safety)."""
+    import access
+    import safety
+    mode = access.clamp(safety.profile("teammate" if _local() else "remote")["permission"],
+                        access.level("client", key) if key else "read-only")
+    return "AGENT_DIR=%s AGENTLORD_OWNER=%s AGENT_PERMISSION=%s %sbash %s" % (
+        _remote()[1], shlex.quote(config.owner_name()), mode, _env(), _script("remote-agent.sh"))
 
 
 def _remote_cmd(cmd, connect_timeout=None):
@@ -261,7 +274,7 @@ def ws_tx(session, since):
         return []
     key = (session, int(since) // 60)
     def fetch():
-        r = subprocess.run(_remote_cmd("python3 %s %s %d" % (_script("teams-tx.py"), session, since), 8),
+        r = subprocess.run(_remote_cmd("%spython3 %s %s %d" % (_env(), _script("teams-tx.py"), session, since), 8),
                            capture_output=True, text=True, timeout=25)
         return json.loads(r.stdout or "[]")
     try:
@@ -373,8 +386,10 @@ def send(name, text):
     b64 = base64.b64encode(msg.encode()).decode()
     r = subprocess.run(_remote_cmd("D=%s; mkdir" % _remote()[1] + " -p $D/teams-allow $D/teams-sid && touch $D/teams-allow/{S} && "
                         "(tmux has-session -t ={S} 2>/dev/null || touch $D/teams-sid/{S}.resume) && "
-                        "{C} -s {S} send {B}".format(C=_ctl(), S=a["session"], B=b64)),
+                        "{C} -s {S} send {B}".format(C=_ctl(a.get("key")), S=a["session"], B=b64)),
                        capture_output=True, text=True, timeout=300)
+    if "NOLOGIN" in r.stdout:
+        return False, "Claude is not logged in on the executor (%s): log in there first" % r.stdout.split("NOLOGIN", 1)[1].strip()[:120]
     ok = r.returncode == 0 and "OK" in r.stdout
     if ok:
         N = needs()

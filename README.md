@@ -67,10 +67,17 @@ only the `*.example.*` files are tracked. A `./setup` script and adding connecti
 
 ## Security
 
-- The dashboard listens on 127.0.0.1 only.
-- Secrets live in `config/env.secret` and your own credential files; `config/*` except the examples is gitignored.
-- Workers run Claude Code sessions that can act on your machine. Read the security notes in
-  [docs/ROADMAP.md](docs/ROADMAP.md) before connecting it to anything shared.
+- **Allowlist:** only you and the people you add (`config/people.json`, Teams people in `config/workspaces.json`, your
+  paired Telegram chat) can start or reach a worker. Anyone else is ignored and logged (`run/access.log`), no reply.
+- **Per person:** a `level` (`read-only` / `changes` / `full`) and optional `rules` text, injected into that
+  person's worker prompt; they can only make it stricter.
+- **Workers ask by default** (Claude Code's normal permission mode; your own tasks: accept edits). Skipping
+  permissions only if you pick `bypass` in Settings > Safety (for teammates: only those at level `full`). Optional
+  bubblewrap sandbox and hard limits per profile.
+- **No login, no worker:** a worker only starts when its Claude config folder is logged in; otherwise the dashboard
+  tells you which folder to log in.
+- The dashboard listens on 127.0.0.1 only. Secrets live in `config/env.secret` (mode 600) and your own credential
+  files; `config/*` except the examples is gitignored. Details: [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md#security-model-read-this-first).
 
 ## Contributing
 

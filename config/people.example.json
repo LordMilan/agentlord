@@ -1,5 +1,5 @@
 {
- "_doc": "Copy to config/people.json. owner: your own Chat user id and the Google OAuth file (env GCHAT_CREDENTIALS overrides). people: teammates whose Google Chat messages become tasks. chat_orders: spaces watched, who may ask, DMs watched, your private notes space (gchat bridge), words other bots handle.",
+ "_doc": "Copy to config/people.json. owner: your own Chat user id and the Google OAuth file (env GCHAT_CREDENTIALS overrides). people: teammates whose Google Chat messages become tasks. chat_orders: spaces watched, who may ask, DMs watched, your private notes space (gchat bridge), words other bots handle. Allowlist: only the owner and the people listed here reach a worker; anyone else is ignored and logged. Per person, optional: level (read-only | changes (default) | full) and rules (extra rules text for that person's workers).",
  "owner": {
   "user": "users/1000",
   "credentials": "~/.google_workspace_mcp/credentials/owner.json",
@@ -9,7 +9,9 @@
   "alex": {
    "name": "Alex Example",
    "user": "users/1001",
-   "dm": "spaces/AAAA1"
+   "dm": "spaces/AAAA1",
+   "level": "changes",
+   "rules": "Only work in the demo-api repo."
   }
  },
  "chat_orders": {

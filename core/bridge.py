@@ -215,13 +215,17 @@ def start_session(state, alias, suffix=""):
         script = os.path.join(DIR, f"run-{name}.sh")
         # worker safety (core/safety.py, Settings > Safety): the owner profile's permission mode / sandbox / limits
         import safety
+        import claude_login as _cl  # (this module has its own claude_login() function)
         cdir = config.claude_dir(acct)
+        ok, why = _cl.guard(cdir, who=name)
+        if not ok:  # never start a Claude that would sit at the sign-in screen
+            return why + " (or send /login here)"
         cl = f"{HOME}/.local/bin/claude"
         fresh = safety.launch_line("owner", cwd, cdir, claude=cl)
         with open(script, "w") as f:
             f.write("#!/bin/bash -l\n"
                     f"cd {cwd}\n"
-                    f"export CLAUDE_CONFIG_DIR={cdir}\n"
+                    f"{_cl.env_line(cdir)}\n"
                     f"export AGENT_PROFILE=owner AGENT_SESSION={name}\n"
                     # --continue resumes this folder's last conversation after a restart/reboot;
                     # extra named sessions start fresh so they don't take over the main one's chat
@@ -452,7 +456,8 @@ def claude_login(cfg, active):
     cdir = config_dir_of(active) if active else config.claude_dir("1")
     tmux("kill-session", "-t", LOGIN)
     import safety  # owner profile (permission mode; a sandbox never binds the whole home)
-    cmd = (f"cd {HOME} && CLAUDE_CONFIG_DIR={cdir} BROWSER=true AGENT_PROFILE=owner "
+    import claude_login as _cl
+    cmd = (f"cd {HOME} && {_cl.env_line(cdir)} && BROWSER=true AGENT_PROFILE=owner "
            + safety.launch_line("owner", HOME, cdir, claude=f"{HOME}/.local/bin/claude") + "; bash -l")
     rc, out = tmux("new-session", "-d", "-s", LOGIN, "-x", "1000", "-y", "60", cmd)
     if rc:
@@ -765,6 +770,14 @@ def handle(cfg, state, text):
     submit(active, text)
 
 
+def _deny(source, who, why, text=""):
+    try:
+        import access
+        access.denied(source, who, why, text)
+    except Exception:
+        print("ignored message from chat", who, flush=True)
+
+
 def main():
     # This proot lives as long as the bridge, so owning the tmux server here keeps
     # sessions alive after the Termux window (or SSH) that attached to them closes.
@@ -815,17 +828,19 @@ def main():
                 save(STATE, state)
             if not cfg.get("chat_id"):
                 # First pairing: only a message carrying the pairing code is accepted
+                # (a private chat only, and only with a pair code that is set; anything else: logged, no reply)
                 print("unpaired message from chat", chat, repr(text[:20]), flush=True)
-                if text.strip() == str(cfg.get("pair_code")):
+                code = str(cfg.get("pair_code") or "").strip()
+                if code and text.strip() == code and msg.get("chat", {}).get("type") == "private":
                     cfg["chat_id"] = chat
                     config.set_secret("TELEGRAM_CHAT_ID", chat)
                     send(cfg, "Paired.")
                     api(cfg, "sendMessage", chat_id=cfg["chat_id"], text=help_html(), parse_mode="HTML")
                 else:
-                    api(cfg, "sendMessage", chat_id=chat, text="Not paired yet. Send the 6-digit pairing code.")
+                    _deny("telegram", chat, "not paired yet (send the pair code from config/env.secret)", text)
                 continue
-            if chat != cfg["chat_id"]:
-                print("ignored message from chat", chat, flush=True)
+            if chat != cfg["chat_id"]:  # ALLOWLIST: only the paired chat (the owner) reaches a session
+                _deny("telegram", chat, "not the paired chat", text)
                 continue
             lag = int(time.time() - msg.get("date", time.time()))
             print(time.strftime("%H:%M:%S"), f"msg lag={lag}s", repr("/code ***" if text.startswith("/code") else text[:40]), flush=True)

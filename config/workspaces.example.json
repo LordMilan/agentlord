@@ -1,5 +1,5 @@
 {
- "_doc": "Copy to config/workspaces.json. A workspace = where tasks from one connection run and under which rules. executor: local (tmux on this machine) or remote (over ssh to remote.host, see deploy/workspace/remote-agent.sh). rules: inline text, or rules_file relative to config/ (default config/rules/<id>.md). envs/people/permissions.groups (prod-read, prod-full): seed the per-person permission switches of core/perms.py (edited later in the dashboard, stored in the runtime file chat-orders-perms.json). pr_link: regex of PR links workers may review. sessions: named owner Claude sessions (Telegram /use NAME, dashboard Sessions list).",
+ "_doc": "Copy to config/workspaces.json. A workspace = where tasks from one connection run and under which rules. executor: local (tmux on this machine) or remote (over ssh to remote.host, see deploy/workspace/remote-agent.sh). rules: inline text, or rules_file relative to config/ (default config/rules/<id>.md). envs/people/permissions.groups (prod-read, prod-full): seed the per-person permission switches of core/perms.py (edited later in the dashboard, stored in the runtime file chat-orders-perms.json). pr_link: regex of PR links workers may review. sessions: named owner Claude sessions (Telegram /use NAME, dashboard Sessions list). people (per workspace): the ALLOWLIST for Teams (only these people reach a worker; match by email, id or exact display name); optional level (read-only | changes | full) and rules per person.",
  "workspaces": {
   "work": {
    "label": "WORK",
@@ -44,7 +44,9 @@
    "people": {
     "sam": {
      "name": "Sam Example",
-     "email": "sam@example.com"
+     "email": "sam@example.com",
+     "level": "read-only",
+     "rules": "Answer questions; ask me before any change."
     }
    },
    "groups": {}

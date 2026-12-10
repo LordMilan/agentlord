@@ -6,7 +6,8 @@ Three ways to reach the machine:
   ssh-alias  an existing Host entry in ~/.ssh/config (anything ssh already knows how to reach)
   aws-ssm    AWS Systems Manager: instance id (mi-... / i-...), user, key, AWS profile + region; no open port
 Optional wake: an AWS WorkSpace id (+ profile, region) that is started first when it is stopped.
-Only the key PATH is stored, never the key itself.
+Only the key PATH is stored, never the key itself. claude_config_dir (optional): the Claude Code config dir to use on
+that machine; empty = Claude's own default there (~/.claude).
 
 Nothing is configured out of the box (empty host). For backwards compatibility a host set in
 config/workspaces.json (workspaces.client.remote.host) is used as an ssh alias when remote.json has no host.
@@ -19,7 +20,8 @@ import subprocess
 import config
 
 DEFAULT = {"method": "ssh", "host": "", "user": "", "key": "", "port": 22, "dir": "",
-           "aws_profile": "", "aws_region": "", "wake_workspace_id": "", "wake_profile": "", "wake_region": ""}
+           "aws_profile": "", "aws_region": "", "wake_workspace_id": "", "wake_profile": "", "wake_region": "",
+           "claude_config_dir": ""}
 METHODS = ("ssh", "ssh-alias", "aws-ssm")
 DEFAULT_DIR = "~/agentlord-remote"
 _HOST = re.compile(r"^[A-Za-z0-9._:-]{1,253}$")
@@ -114,6 +116,8 @@ def save(body):
         return False, "user: letters, digits, . _ @ - only"
     if not _DIR.match(r.get("dir") or ""):
         return False, "folder: letters, digits, . _ ~ / - only"
+    if not _DIR.match(r.get("claude_config_dir") or ""):
+        return False, "Claude config folder: letters, digits, . _ ~ / - only"
     try:
         r["port"] = int(r.get("port") or 22)
         assert 1 <= r["port"] <= 65535
@@ -147,7 +151,8 @@ def test(body=None):
         return False, "no remote machine set up yet"
     cmd = ssh_base(25, r) + ["PATH=$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin:$PATH; "
                               "echo AGENT_OK; uname -s; command -v claude >/dev/null && echo HAS_CLAUDE; "
-                              "command -v tmux >/dev/null && echo HAS_TMUX"]
+                              "command -v tmux >/dev/null && echo HAS_TMUX; "
+                              + _login_probe(r.get("claude_config_dir") or "")]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
@@ -158,4 +163,27 @@ def test(body=None):
         return False, "could not connect: " + (tail or "ssh exit %d" % p.returncode)
     miss = [x for x, t in (("claude", "HAS_CLAUDE"), ("tmux", "HAS_TMUX")) if t not in out]
     osn = (out.split("AGENT_OK", 1)[1].strip().splitlines() or ["?"])[0]
-    return True, "connected (%s)" % osn + ("; missing on the machine: " + ", ".join(miss) if miss else "; claude and tmux found")
+    login = "" if "HAS_CLAUDE" not in out else ("; Claude is logged in there" if "CLAUDE_LOGIN_OK" in out else
+                                                 "; Claude is NOT logged in there: ssh in, run `claude` and /login")
+    return True, "connected (%s)" % osn + ("; missing on the machine: " + ", ".join(miss) if miss else "; claude and tmux found") + login
+
+
+def _login_probe(cc):
+    """Shell snippet printing CLAUDE_LOGIN_OK when Claude on that machine is logged in (no tokens spent)."""
+    pre = ("CLAUDE_CONFIG_DIR=%s " % cc) if cc else "env -u CLAUDE_CONFIG_DIR "
+    return ('[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && echo CLAUDE_LOGIN_OK || '
+            '{ %sclaude auth status --json 2>/dev/null </dev/null | grep -q \'"loggedIn": *true\' && echo CLAUDE_LOGIN_OK; }; true' % pre)
+
+
+def worker_env(local):
+    """Env prefix (shell words) for deploy/workspace/remote-agent.sh and teams-tx.py: which Claude config dir the
+    Teams workers use. Local executor: the first configured dir (config/owner.json claude_config_dirs, else this
+    process's CLAUDE_CONFIG_DIR, else Claude's own default); remote: remote.json claude_config_dir (empty = that
+    machine's default)."""
+    import shlex
+    if local:
+        import claude_login
+        d = config.claude_dir("1")
+        return "" if claude_login.is_default(d) else "AGENT_CLAUDE_CONFIG=%s " % shlex.quote(os.path.expanduser(d))
+    cc = load().get("claude_config_dir") or ""
+    return ("AGENT_CLAUDE_CONFIG=%s " % cc) if cc else ""

@@ -7,9 +7,15 @@
 #   remote-agent.sh new <session> [cwd]        -> "OK" | "EXISTS"   (starts tmux <session> running "run")
 #   remote-agent.sh -s <session> send <base64> -> "OK"              (types the decoded text into the session)
 #   remote-agent.sh -s <session> screen        -> last 40 lines of the pane
+#   remote-agent.sh login                      -> "LOGIN <dir>" | "NOLOGIN <dir>" (is Claude logged in here?)
 #   remote-agent.sh run [cwd]                  (inside tmux) Claude with the Teams rules + guard hook
 # Env: AGENT_DIR (state dir), AGENT_CWD (default work dir), AGENT_CLAUDE_CONFIG (Claude config dir, default
-# $CLAUDE_CONFIG_DIR or ~/.claude), AGENTLORD_OWNER (owner display name used in the rules, default "Owner").
+# $CLAUDE_CONFIG_DIR or Claude's own default ~/.claude), AGENTLORD_OWNER (owner display name used in the rules,
+# default "Owner"), AGENT_PERMISSION (Claude permission mode: default | acceptEdits | plan | bypass; default
+# "default" = ask. Only "bypass" adds --dangerously-skip-permissions, and the bots send it only when the owner chose
+# bypass for this profile in Settings > Safety and the person's level is "full").
+# `new` and `send` refuse to start a session when Claude has no login here (NOLOGIN), so a message never spins up a
+# Claude that sits at the sign-in screen.
 # A new ask in a stopped session starts a fresh conversation; when the dashboard revives an ended ask it touches
 # teams-sid/<S>.resume and the saved conversation is resumed instead.
 set -u
@@ -25,6 +31,25 @@ mkdir -p "$D/teams-sid" "$D/teams-out"
 # the guard hook in teams-settings.json runs $AGENT_DIR/teams-guard.py: make sure a copy is there (local executor)
 for f in teams-guard.py teams-tx.py; do [ -f "$D/$f" ] || { [ -f "$SRC/$f" ] && cp "$SRC/$f" "$D/$f"; }; done
 [ -n "${AGENTLORD_OWNER:-}" ] && printf '%s' "$AGENTLORD_OWNER" > "$D/owner-name"
+PERM=${AGENT_PERMISSION:-default}
+case "$PERM" in default|acceptEdits|plan|bypass) ;; *) PERM=default ;; esac
+CC=${AGENT_CLAUDE_CONFIG:-${CLAUDE_CONFIG_DIR:-}}
+case "$CC" in *"'"*) echo "bad AGENT_CLAUDE_CONFIG"; exit 1 ;; esac
+export PATH=$HOME/.local/bin:$PATH
+# the inner command of a new tmux session (tmux does not pass this shell's env on)
+inner() { echo "AGENT_DIR='$D' AGENT_PERMISSION='$PERM' AGENT_CLAUDE_CONFIG='$CC' bash -l '$SELF' run '$1'"; }
+login_ok() {
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] && return 0
+  command -v claude >/dev/null 2>&1 || return 1
+  if [ -n "$CC" ]; then out=$(CLAUDE_CONFIG_DIR="$CC" claude auth status --json 2>/dev/null </dev/null)
+  else out=$(env -u CLAUDE_CONFIG_DIR claude auth status --json 2>/dev/null </dev/null); fi
+  case "$out" in
+    *'"loggedIn": true'*|*'"loggedIn":true'*) return 0 ;;
+    *'"loggedIn"'*) return 1 ;;
+  esac
+  # older Claude Code without `auth status`: look for the credentials file
+  grep -qs '"accessToken"' "${CC:-$HOME/.claude}/.credentials.json"
+}
 
 case "$CMD" in
   status)
@@ -32,26 +57,31 @@ case "$CMD" in
   new)
     S=${1:?session}; CWD=${2:-${AGENT_CWD:-$HOME}}
     if tmux has-session -t "=$S" 2>/dev/null; then echo EXISTS; exit 0; fi
-    tmux new-session -d -s "$S" -x 200 -y 50 "AGENT_DIR='$D' bash -l '$SELF' run '$CWD'" && echo OK ;;
+    login_ok || { echo "NOLOGIN ${CC:-$HOME/.claude}"; exit 3; }
+    tmux new-session -d -s "$S" -x 200 -y 50 "$(inner "$CWD")" && echo OK ;;
+  login)
+    if login_ok; then echo "LOGIN ${CC:-$HOME/.claude}"; else echo "NOLOGIN ${CC:-$HOME/.claude}"; exit 3; fi ;;
   send)
     T=$(printf '%s' "${1:?base64 text}" | base64 -d) || exit 1
-    tmux has-session -t "=$SESS" 2>/dev/null || { tmux new-session -d -s "$SESS" -x 200 -y 50 \
-      "AGENT_DIR='$D' bash -l '$SELF' run '${AGENT_CWD:-$HOME}'"; sleep 8; }
+    tmux has-session -t "=$SESS" 2>/dev/null || { login_ok || { echo "NOLOGIN ${CC:-$HOME/.claude}"; exit 3; }
+      tmux new-session -d -s "$SESS" -x 200 -y 50 "$(inner "${AGENT_CWD:-$HOME}")"; sleep 8; }
     tmux send-keys -t "=$SESS" -l -- "$T" && sleep 1 && tmux send-keys -t "=$SESS" Enter && echo OK ;;
   screen)
     tmux capture-pane -p -t "=$SESS" | tail -40 ;;
   run)
     cd "${1:-${AGENT_CWD:-$HOME}}" 2>/dev/null || cd "$HOME"
-    export CLAUDE_CONFIG_DIR=${AGENT_CLAUDE_CONFIG:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}} PATH=$HOME/.local/bin:$PATH
+    # only export a config dir that was chosen: exporting ~/.claude itself makes Claude look for another login
+    if [ -n "$CC" ]; then export CLAUDE_CONFIG_DIR=$CC; else unset CLAUDE_CONFIG_DIR; fi
     export AGENT_DIR=$D
     OWNER=$(cat "$D/owner-name" 2>/dev/null || echo Owner)
     S=$(tmux display -p '#S' 2>/dev/null); F="$D/teams-sid/$S"
     if [ -f "$F.resume" ] && [ -s "$F" ]; then rm -f "$F.resume"; A=(--resume "$(cat "$F")")
     else rm -f "$F.resume"; U=$(cat /proc/sys/kernel/random/uuid); echo "$U" > "$F"; A=(--session-id "$U"); fi
     RULES=$(sed "s/{OWNER}/$(printf '%s' "$OWNER" | sed 's/[\/&]/\\&/g')/g" "$(pick teams-rules.md)")
-    claude --dangerously-skip-permissions "${A[@]}" --settings "$(pick teams-settings.json)" --append-system-prompt "$RULES"
+    if [ "$PERM" = bypass ]; then P=(--dangerously-skip-permissions); else P=(--permission-mode "$PERM"); fi
+    claude "${P[@]}" "${A[@]}" --settings "$(pick teams-settings.json)" --append-system-prompt "$RULES"
     echo "Claude exited ($?)."
     exec bash -l ;;
   *)
-    sed -n '2,13p' "$SELF"; exit 2 ;;
+    sed -n '2,20p' "$SELF"; exit 2 ;;
 esac

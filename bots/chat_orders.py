@@ -4,8 +4,9 @@
 A message starts (or feeds) a worker when it is in one of SPACES, @mentions the owner, is sent
 by one of SENDERS and is not a bare acknowledgement ("approved", "thanks", ...), or when one of
 SENDERS writes in their DM with the owner (DMS; no @mention needed, a burst of messages is batched).
-In the watched spaces, ANY teammate who @mentions the owner with a PR link also starts a worker
-(PR_RULES: review, approve, reply). For each one:
+In the watched spaces, any ADDED person (config/people.json "people") who @mentions the owner also starts a worker
+(with a PR link: PR_RULES, review, approve, reply). ALLOWLIST (core/access.py): a message from anyone the owner did
+not add never starts or reaches a worker; it is logged to run/access.log and gets no reply. For each ask:
   - start a worker that first reads the thread to verify it is a real, open ask; only then does it
     reply to the requester in Chat; otherwise it ends silently
   - start a tmux Claude session ORDER-<HHMM> (first live Claude config dir, the "work" workspace's cwd) and
@@ -30,6 +31,8 @@ import people  # teammate IDs from people.json (gitignored)
 import lessons  # self-learning knowledge base (core/lessons.py)
 import perms  # per-person permission switches, core/perms.py
 import safety  # worker permission mode / sandbox / hard limits (core/safety.py)
+import access  # the allowlist + per-person level and rules (core/access.py)
+import claude_login  # is the worker's Claude config dir logged in? (core/claude_login.py)
 
 SPACES = dict(people.section("chat_orders")["spaces"])  # space -> name (people.json)
 SENDERS = {people.user(k): people.name(k) for k in people.section("chat_orders")["senders"]}
@@ -93,16 +96,14 @@ import shlex
 import uuid
 
 
-def live_account():
-    """First Claude config dir whose OAuth login can still refresh; None if all are logged out."""
+def live_account(who=""):
+    """First configured Claude config dir that is logged in (core/claude_login.py: `claude auth status`, works with
+    the macOS Keychain too); None if none is. Then the dashboard shows a "Needs you" card naming the dir to log in."""
     for a in ACCOUNTS:
-        try:
-            with open(os.path.join(config.claude_dir(a), ".credentials.json")) as f:
-                o = json.load(f).get("claudeAiOauth") or {}
-        except (OSError, ValueError):
-            continue
-        if o.get("refreshToken") and (o.get("refreshTokenExpiresAt") or 0) / 1000 > time.time():
+        if claude_login.check(config.claude_dir(a))[0]:
             return a
+    d = config.claude_dir(ACCOUNTS[0] if ACCOUNTS else None)
+    claude_login.flag(d, who=who, why=claude_login.check(d)[1])
     return None
 
 
@@ -277,32 +278,47 @@ def is_ack(text):
     return " ".join(words).strip(" .!,") in ACKS or not words
 
 
+def people_name(uid):
+    """Display name of an added person (config/people.json) by Chat user id, else None."""
+    k = access.gchat_key(uid)
+    return people.name(k) if k else None
+
+
 def mentions_owner(m):
     return any(a.get("type") == "USER_MENTION" and a.get("userMention", {}).get("user", {}).get("name") == OWNER
                for a in m.get("annotations", []))
 
 
-def start_worker(name, account=ACCOUNT, profile="teammate"):
-    """profile (core/safety.py): "owner" for tasks the owner starts from the dashboard, else "teammate"."""
+def start_worker(name, account=ACCOUNT, profile="teammate", level=None):
+    """profile (core/safety.py): "owner" for tasks the owner starts from the dashboard, else "teammate".
+    level (core/access.py) = the asking person's level: it can only make the permission mode stricter.
+    Returns None, or an error text (also when the Claude config dir has no login: then nothing starts)."""
     script = os.path.join(bridge.DIR, f"run-{name}.sh")
     # a fixed session id, recorded so the dashboards find this worker's transcript (chat view)
     sid = str(uuid.uuid4())
     cdir = config.claude_dir(account)
     profile = profile if profile in safety.PROFILES else "teammate"
+    ok, why = claude_login.guard(cdir, who=name)
+    if not ok:  # never start a Claude that would sit at the sign-in screen
+        return why
+    prof = dict(safety.profile(profile))
+    if profile != "owner":  # teammates: never looser than the profile, and the level can only tighten it
+        prof["permission"] = access.clamp(prof["permission"], level or "read-only")
     try:
         d = os.path.join(bridge.DIR, "orders")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, f"{name}-session.json"), "w") as f:
             json.dump({"session_id": sid, "config_dir": cdir, "cwd": CWD, "started": int(time.time()),
-                       "profile": profile, "safety": safety.summary(profile)}, f)
+                       "profile": profile, "level": level or "", "permission": prof["permission"],
+                       "safety": safety.summary(profile, prof)}, f)
     except OSError:
         pass
     # worker safety (Settings > Safety): permission mode / sandbox / hard limits of the profile
-    line = safety.launch_line(profile, CWD, cdir, extra=["--session-id", sid], claude="claude")
+    line = safety.launch_line(profile, CWD, cdir, extra=["--session-id", sid], claude="claude", prof=prof)
     with open(script, "w") as f:
         f.write("#!/bin/bash -l\n"
                 f"cd {shlex.quote(CWD)}\n"
-                f"export CLAUDE_CONFIG_DIR={shlex.quote(cdir)}\n"
+                f"{claude_login.env_line(cdir)}\n"
                 f"export AGENT_PROFILE={profile} AGENT_SESSION={name}\n"
                 f"{line}\n"
                 'echo "Claude exited ($?)."\n'
@@ -413,12 +429,12 @@ def handle(state, space, key, sender, text, thread):
     name = time.strftime("ORDER-%H%M")
     while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
         name += "x"
-    acct = live_account()
-    if not acct:
-        warn_once("login", f"chat-orders: every Claude login is expired, {sender}'s ask is waiting. "
-                           "Send /login on Telegram; it is picked up automatically after that.", 900)
-        raise RuntimeError("no live Claude login")  # keeps the Chat cursor, so it is retried
-    err = start_worker(name, acct)
+    acct = live_account(sender)
+    if not acct:  # nothing is posted to the asker; the dashboard shows "Needs you: Claude is not logged in"
+        warn_once("login", f"chat-orders: Claude is not logged in, {sender}'s ask is waiting. "
+                           + claude_login.hint(config.claude_dir(ACCOUNT)), 900)
+        raise RuntimeError("no Claude login")  # keeps the Chat cursor, so it is retried
+    err = start_worker(name, acct, level=access.level("work", sender))
     if err:
         bridge.send(tg, f"chat-orders: could not start a worker for {sender}'s ask: {err}")
         raise RuntimeError(err)
@@ -550,10 +566,10 @@ def start_owner_worker(state, req):
         name = time.strftime("ORDER-%H%M")
     while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
         name += "x"
-    acct = live_account()
+    acct = live_account(config.owner_name())
     if not acct:
-        warn_once("login", "chat-orders: every Claude login is expired; your dashboard task is waiting. "
-                           "Send /login on Telegram; it is picked up automatically after that.", 900)
+        warn_once("login", "chat-orders: Claude is not logged in; your dashboard task is waiting. "
+                           + claude_login.hint(config.claude_dir(ACCOUNT)), 900)
         raise NoLogin()
     err = start_worker(name, acct, profile="owner")  # the owner's own dashboard task
     if err:
@@ -629,18 +645,23 @@ def poll_space(state, sp):
     for m in res.get("messages", []):
         uid = m.get("sender", {}).get("name")
         text = (m.get("text") or "").strip()
-        if mentions_owner(m) and not is_ack(text) and uid != OWNER and m.get("sender", {}).get("type") != "BOT":
-            # anyone who @mentions the owner here is asking for something (also people not in SENDERS)
-            sender = SENDERS.get(uid) or m.get("sender", {}).get("displayName") or uid
+        human = uid != OWNER and m.get("sender", {}).get("type") != "BOT" and text
+        if human and not access.gchat_allowed(uid) and (
+                mentions_owner(m) or state["threads"].get(m["thread"]["name"]) in bridge.live_sessions()):
+            # ALLOWLIST: only people the owner added (config/people.json "people") reach a worker; no reply
+            access.denied("gchat", m.get("sender", {}).get("displayName") or uid, "not in config/people.json", text)
+        elif mentions_owner(m) and not is_ack(text) and human:
+            # an added person who @mentions the owner here is asking for something
+            sender = SENDERS.get(uid) or people_name(uid) or m.get("sender", {}).get("displayName") or uid
             if lease.handled_after(sp, m):  # duplicate guard: answered already (other host / owner)
                 log("already answered in thread, skipped ask from", sender, repr(text[:60]))
             else:
                 handle(state, sp, m["thread"]["name"], sender, text, m["thread"]["name"])
-        elif (uid != OWNER and m.get("sender", {}).get("type") != "BOT" and text and not is_ack(text)
+        elif (human and not is_ack(text)
               and state["threads"].get(m["thread"]["name"]) in bridge.live_sessions()):
-            # a teammate's untagged reply in a thread a live worker owns (e.g. "confirmed, release now" after a
-            # hold) goes to that worker too.
-            sender = SENDERS.get(uid) or m.get("sender", {}).get("displayName") or uid
+            # an added teammate's untagged reply in a thread a live worker owns (e.g. "confirmed, release now"
+            # after a hold) goes to that worker too.
+            sender = SENDERS.get(uid) or people_name(uid) or m.get("sender", {}).get("displayName") or uid
             handle(state, sp, m["thread"]["name"], sender, text, m["thread"]["name"])
         state["since"][sp] = m["createTime"]  # only after the ask was handed over
         bridge.save(STATE, state)
@@ -651,6 +672,9 @@ def poll_dm(state, sp):
     res = gchat.api("GET", f"{sp}/messages", params={
         "filter": f'createTime > "{state["since"][sp]}"', "orderBy": "createTime asc", "pageSize": 50})
     msgs = [m for m in res.get("messages", []) if m.get("sender", {}).get("name") == DMS[sp]]
+    if msgs and not access.gchat_allowed(DMS[sp]):  # ALLOWLIST: the DM partner must be an added person
+        access.denied("gchat-dm", DMS[sp], "not in config/people.json", (msgs[-1].get("text") or ""))
+        msgs = []
     if not msgs:
         for m in res.get("messages", []):  # only the owner's own messages: move past them
             state["since"][sp] = m["createTime"]
