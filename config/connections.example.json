@@ -1,8 +1,8 @@
 {
- "_doc": "Copy to config/connections.json. One entry per connector: the short alias shown in the dashboard, the workspace its tasks go to, how often it is polled (seconds) and whether it is on. The dashboard writes its edits to config/local/connections.json.",
+ "_doc": "Copy to config/connections.json. One entry per connector: the short alias shown in the dashboard, the workspace its tasks go to, how often it is polled (seconds) and whether it is on. teams.notes_chat: your own Teams notes chat (usually 48:notes); your messages there that start with \"cc \" become your own tasks. The dashboard writes its edits to config/local/connections.json.",
  "connections": {
   "gchat": {"alias": "WORK", "workspace": "work", "poll_s": 20, "enabled": false},
-  "teams": {"alias": "CLIENT", "workspace": "client", "poll_s": 60, "enabled": false},
+  "teams": {"alias": "CLIENT", "workspace": "client", "poll_s": 60, "enabled": false, "notes_chat": ""},
   "telegram": {"alias": "ME", "workspace": "me", "enabled": false}
  }
 }

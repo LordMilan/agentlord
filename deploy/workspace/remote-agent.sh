@@ -65,9 +65,11 @@ case "$CMD" in
     T=$(printf '%s' "${1:?base64 text}" | base64 -d) || exit 1
     tmux has-session -t "=$SESS" 2>/dev/null || { login_ok || { echo "NOLOGIN ${CC:-$HOME/.claude}"; exit 3; }
       tmux new-session -d -s "$SESS" -x 200 -y 50 "$(inner "${AGENT_CWD:-$HOME}")"; sleep 8; }
-    tmux send-keys -t "=$SESS" -l -- "$T" && sleep 1 && tmux send-keys -t "=$SESS" Enter && echo OK ;;
+    # pane targets need "=<session>:" (exact session, its current window); a bare "=<session>" is only valid for
+    # session commands and tmux 3.2 answers "can't find pane" (local Teams workers never got their ask, 2026-12-10)
+    tmux send-keys -t "=$SESS:" -l -- "$T" && sleep 1 && tmux send-keys -t "=$SESS:" Enter && echo OK ;;
   screen)
-    tmux capture-pane -p -t "=$SESS" | tail -40 ;;
+    tmux capture-pane -p -t "=$SESS:" | tail -40 ;;
   run)
     cd "${1:-${AGENT_CWD:-$HOME}}" 2>/dev/null || cd "$HOME"
     # only export a config dir that was chosen: exporting ~/.claude itself makes Claude look for another login
@@ -91,7 +93,15 @@ if not p.get("hasTrustDialogAccepted"):
     fd, t = tempfile.mkstemp(dir=os.path.dirname(f) or "."); os.write(fd, json.dumps(j, indent=2).encode()); os.close(fd)
     os.replace(t, f)
 PY
-    claude "${P[@]}" "${A[@]}" --settings "$(pick teams-settings.json)" --append-system-prompt "$RULES"
+    # the reply folder, absolute: writing reply files there must never need a permission prompt (nobody is at this
+    # keyboard; a "~/..." path in a shell command made Claude ask, 2026-12-10), so allow Write/Edit there only
+    OUTD=$(cd "$D/teams-out" && pwd)
+    RULES="$RULES
+
+Reply files (the .md / .need / .done / .lesson / .schedule files named in each message) go in $OUTD. Create them
+with the Write tool at that absolute path, never with shell commands."
+    W=(--add-dir "$OUTD" --allowedTools "Write(/$OUTD/**)" "Edit(/$OUTD/**)")
+    claude "${P[@]}" "${A[@]}" "${W[@]}" --settings "$(pick teams-settings.json)" --append-system-prompt "$RULES"
     echo "Claude exited ($?)."
     exec bash -l ;;
   *)
