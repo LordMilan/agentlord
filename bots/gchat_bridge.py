@@ -2,7 +2,7 @@
 """Google Chat -> Claude: polls the owner's private notes space and types the owner's messages into
 the active tmux session (the first configured session by default; /use switches, e.g. /use WORK). Only messages
 starting with "cc " or "/" are acted on. Replies go back
-through tg-hook.sh: it posts to Chat when /tmp/gc-pending-<session> exists, in the thread
+through hooks/tg-hook.sh: it posts to Chat when run/gc-pending-<session> exists, in the thread
 named inside that file.
 
 Chat has no push for user accounts, so this polls every few seconds.
@@ -18,7 +18,7 @@ import gchat
 import lease
 
 STATE = os.path.join(bridge.DIR, "gchat-state.json")
-PENDING = "/tmp/gc-pending-{}"
+PENDING = os.path.join(bridge.DIR, "run", "gc-pending-{}")  # read by hooks/tg-hook.sh (per install, not /tmp)
 POLL = 4
 DEFAULT = next(iter(getattr(bridge, "SESSIONS", {}) or {}), "main")  # alias in bridge.SESSIONS
 HELP = """Google Chat channel. Messages go to the active Claude session (default: the first session in config/workspaces.json).
@@ -119,6 +119,7 @@ def handle(state, text, thread):
 
 
 def main():
+    os.makedirs(os.path.dirname(PENDING), exist_ok=True)
     bridge.ensure_tmux_server()
     state = bridge.load(STATE, {})
     state.setdefault("active", (bridge.SESSIONS.get(DEFAULT) or ("MAIN",))[0])

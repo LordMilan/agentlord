@@ -138,25 +138,38 @@ def settings_path(name):
     return os.path.join(SETTINGS_DIR, "settings-%s.json" % name)
 
 
-def write_settings(name):
-    """The --settings file that registers core/guard.py as the PreToolUse hook. Returns its path."""
+REPLY_HOOK = os.path.join(ROOT, "hooks", "tg-hook.sh")
+
+
+def write_settings(name, limits=True, reply=False):
+    """The --settings file for a worker. limits: core/guard.py as the PreToolUse hook. reply: hooks/tg-hook.sh as the
+    Stop / Notification / StopFailure hook, which posts the answer back to where the prompt came from (Google Chat
+    notes space, Telegram); used by the owner's own sessions (core/bridge.py). The hooks ride on --settings, so the
+    person's own Claude config is never edited. Returns its path."""
     os.makedirs(SETTINGS_DIR, exist_ok=True)
-    data = {"hooks": {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [
-        {"type": "command", "command": "python3 " + shlex.quote(GUARD), "timeout": 15}]}]}}
-    path = settings_path(name)
+    hooks = {}
+    if limits:
+        hooks["PreToolUse"] = [{"matcher": HOOK_MATCHER, "hooks": [
+            {"type": "command", "command": "python3 " + shlex.quote(GUARD), "timeout": 15}]}]
+    if reply:
+        for ev, arg in (("Stop", "stop"), ("Notification", "notify"), ("StopFailure", "fail")):
+            hooks[ev] = [{"hooks": [{"type": "command", "command": "bash %s %s" % (shlex.quote(REPLY_HOOK), arg),
+                                     "timeout": 30}]}]
+    path = settings_path(name + ("-reply" if reply else ""))
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(data, f, indent=1)
+        json.dump({"hooks": hooks}, f, indent=1)
     os.replace(tmp, path)
     return path
 
 
-def claude_args(name, prof=None):
-    """Claude flags for the profile: permission mode (+ --settings with the guard hook when it has limits)."""
+def claude_args(name, prof=None, reply=False):
+    """Claude flags for the profile: permission mode (+ --settings with the guard hook when it has limits, and the
+    reply hooks when `reply`)."""
     p = prof or profile(name)
     out = ["--dangerously-skip-permissions"] if p["permission"] == "bypass" else ["--permission-mode", p["permission"]]
-    if p["limits"]:
-        out += ["--settings", write_settings(name)]
+    if p["limits"] or reply:
+        out += ["--settings", write_settings(name, limits=bool(p["limits"]), reply=reply)]
     return out
 
 
@@ -215,7 +228,7 @@ def wrap(name, cwd, config_dir, prof=None):
     return a + ["--unshare-pid", "--die-with-parent", "--"]
 
 
-def launch_line(name, cwd, config_dir, extra=(), pre=(), claude=None, prof=None):
+def launch_line(name, cwd, config_dir, extra=(), pre=(), claude=None, prof=None, reply=False):
     """The shell command line that starts Claude for the profile (used in the run-*.sh / resume scripts).
     Example (teammate default): `<claude> [pre] --permission-mode default [extra]`."""
     p = prof or profile(name)
@@ -228,7 +241,7 @@ def launch_line(name, cwd, config_dir, extra=(), pre=(), claude=None, prof=None)
     if w and not bwrap_path():
         return "echo %s; false" % shlex.quote("Sandbox is on for profile %s but bubblewrap (bwrap) is not installed "
                                               "on this computer; the worker was not started." % name)
-    argv = w + [claude or CLAUDE] + list(pre) + claude_args(name, p) + list(extra)
+    argv = w + [claude or CLAUDE] + list(pre) + claude_args(name, p, reply=reply) + list(extra)
     return " ".join(shlex.quote(str(x)) for x in argv)
 
 
