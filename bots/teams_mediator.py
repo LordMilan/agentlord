@@ -489,13 +489,15 @@ def poll(st, dry=False):
         new = [m for m in ms if int(m.get("id") or 0) > cur[ckey]]
         if not new:
             continue
-        if sender == OWNER_KEY:  # the owner's notes chat: only the owner's own "cc ..." messages, never the bot's replies
+        if sender == OWNER_KEY:  # the owner's notes chat: the owner's own "cc ..." messages, never the bot's replies
+            # Only the owner can write in their notes chat (48:notes), and Teams marks those messages isFromMe=false
+            # with the full display name, so every message there counts as the owner's (no mine() check).
             said = {x[1] for x in st.get("bot_posts") or []}
             asks = []
             for m in new:
                 t = text_of(m)
                 mm = CC.match(t or "")
-                if mine(m)[0] and mm and not is_bot_post(said, _norm(t)):
+                if mm and not is_bot_post(said, _norm(t)):
                     m["_text"] = mm.group(1).strip()
                     asks.append(m)
             if asks and not deliver(st, ckey, sender, space, asks):

@@ -52,10 +52,11 @@ class NotesChat(unittest.TestCase):
         st = {}
         self.assertEqual(self.run_poll(st, [msg(1000, "old")]), [])  # first sight: history only
         tm.bot_said(st, "Earlier bot answer that happens to say cc hello")
+        # Teams marks notes-chat messages isFromMe=false with the full display name: they still count as the owner's
         d = self.run_poll(st, [msg(1000, "old"), msg(2000, "just a note to self"), msg(3000, "cc  what is 2+2?"),
-                               msg(4000, "cc from someone else", me=False),
+                               msg(4000, "cc and 3+3?", me=False),
                                msg(5000, "Earlier bot answer that happens to say cc hello")])
-        self.assertEqual(d, [("notes", tm.OWNER_KEY, ["what is 2+2?"])])
+        self.assertEqual(d, [("notes", tm.OWNER_KEY, ["what is 2+2?", "and 3+3?"])])
         self.assertEqual(st["cursor"]["notes"], 5000)
         self.assertEqual(self.run_poll(st, [msg(5000, "x")]), [])  # nothing new
 
