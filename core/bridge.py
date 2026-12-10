@@ -203,10 +203,29 @@ def live_sessions():
     return out.splitlines() if rc == 0 else []
 
 
+def owner_cwd(cwd):
+    """Where an owner session starts. Claude never remembers "trust this folder" for the home folder itself ("Yes
+    lasts for this session only"), so a bot-started session in ~ hangs on that dialog with nobody at the keyboard.
+    A session configured for ~ (the default MAIN) therefore starts in the default project folder from the "Your
+    projects" round (config/workdirs.json default) when there is one."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    if os.path.realpath(os.path.expanduser(cwd)) != home:
+        return cwd
+    try:
+        import workdirs
+        r = workdirs.resolve(workspace="me")
+        if r.get("cwd") and os.path.isdir(r["cwd"]) and os.path.realpath(r["cwd"]) != home:
+            return r["cwd"]
+    except Exception:
+        pass
+    return cwd
+
+
 def start_session(state, alias, suffix=""):
     """Start (or reuse) the tmux session for an alias and make it active; returns an error or None.
     A suffix makes an extra, separate session (e.g. clg + "api" -> GLOBAL-api) that starts fresh."""
     name, acct, cwd = SESSIONS[alias]
+    cwd = owner_cwd(cwd)
     if suffix:
         name = f"{name}-{suffix}"
     ensure_tmux_server()
