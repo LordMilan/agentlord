@@ -85,7 +85,8 @@ STUB_SYSTEMCTL = r'''#!/usr/bin/env python3
 # demo systemctl: fictional unit states, no real systemd call
 import sys, time
 FAILED = {"bot-teams"}
-STOPPED = {"bot-alert"}
+STOPPED = {"bot-alert"}          # marked Not needed in the demo config: shown grey, never red
+MISSING = {"claude-cred-push"}    # single computer, no phone: no unit installed = grey "not installed"
 a = sys.argv[1:]
 if "--user" in a:
     a.remove("--user")
@@ -96,7 +97,10 @@ up = time.monotonic()
 for i, n in enumerate(names):
     u = n[:-8]
     st = "failed" if u in FAILED else "inactive" if u in STOPPED else "active"
+    if u in MISSING:
+        st = "inactive"
     print("Id=" + n)
+    print("LoadState=" + ("not-found" if u in MISSING else "loaded"))
     print("ActiveState=" + st)
     print("SubState=" + ("failed" if st == "failed" else "dead" if st == "inactive" else "running"))
     print("ActiveEnterTimestampMonotonic=%d" % int(max(1, up - 3600 * (3 + i) - 420 * i) * 1e6) if st == "active" else "ActiveEnterTimestampMonotonic=0")
@@ -166,6 +170,8 @@ def write_config():
             "me": {"label": "ME", "connection": "telegram", "cwd": "~", "executor": "local"}},
         "sessions": {"MAIN": {"cwd": "~", "account": "1", "workspace": "me"},
                      "WORK": {"cwd": "~/work", "account": "1", "workspace": "work"}}})
+    # the demo owner does not use alarm triage: "Not needed" (grey chip + Enable), never counted as a problem
+    wjson(os.path.join(c, "local", "needed.json"), {"not_needed": {"alert-watcher": True}})
     # fictional connector secrets (not real tokens): Telegram shows as linked
     write(os.path.join(c, "env.secret"), "TELEGRAM_BOT_TOKEN=demo-token-not-real\nTELEGRAM_CHAT_ID=1001\n", 0o600)
     write(os.path.join(c, "rules", "work.md"),

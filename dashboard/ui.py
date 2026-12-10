@@ -703,16 +703,21 @@ function renderLease(L){
 
 /* bots & services */
 function botsNorm(d){
-  if(HOST==='laptop')return d.units.map(u=>({name:u.name,desc:u.desc,running:u.running,
-    bad:u.active==='failed'||(!u.running&&u.result&&u.result!=='success'),
+  if(HOST==='laptop')return d.units.map(u=>({name:u.name,desc:u.desc,running:u.running,q:u.running?null:(u.quiet||null),
+    bad:!u.quiet&&(u.active==='failed'||(!u.running&&u.result&&u.result!=='success')),
     state:u.running?'running':(u.active+(u.sub?' ('+u.sub+')':'')),
     role:u.lease_role,uptime:u.uptime,mem:u.mem_mb!=null?u.mem_mb+' MB':'',ctl:u.control==='full',log:true,enabled:u.enabled,result:u.result,
     extra:'pid '+(u.pid||'-')+' · cpu '+(u.cpu_s==null?'-':u.cpu_s)+' s · restarts '+u.restarts+' · '+u.enabled+(u.marker&&u.marker.age?' · marker '+u.marker.what+' '+u.marker.age+' ago':'')}));
-  return d.services.filter(s=>!s.is_session).map(s=>({name:s.name,desc:s.desc,running:s.running,bad:false,
+  return d.services.filter(s=>!s.is_session).map(s=>({name:s.name,desc:s.desc,running:s.running,bad:false,q:s.running?null:(s.quiet||null),
     state:s.running?'running':'stopped',role:s.running?'serving':(s.off_at_boot?'standby':null),uptime:s.uptime,
     mem:s.running?s.mem_mb+' MB':'',ctl:!s.protected,log:s.has_log,toggle:s.has_off_flag,offb:s.off_at_boot,
     extra:s.running?'pid '+s.pid+' · cpu '+s.cpu+'%':''}));
 }
+/* 2026-12-10: a stopped bot with a quiet reason (Not needed / its connector Not set up / no service unit here) is
+   grey, never red, and left out of every "not running" / Needs attention count. */
+const Q_LAB={not_needed:'not needed',not_set_up:'not set up',not_installed:'not installed'};
+function bQuiet(b){return !!(b&&b.q&&!b.running);}
+function nnKey(n){n=(n||'')+'';return {'teams-requests':'teams-mediator','bot-teams-requests':'teams-mediator','telegram-bridge':'telegram'}[n]||BOT_ALIAS[n]||n;}
 function roleChip(r){if(!r)return '';const c={serving:'run',idling:'idle',standby:'idle',down:'',unknown:'bad'}[r];
   return '<span class="chip '+(c||'')+'">'+esc(r==='idling'?'standby':r)+'</span>';}
 function botRow(b,endWord){
@@ -721,19 +726,19 @@ function botRow(b,endWord){
     '<button class="btn sm" data-a="restart" title="Restart">'+BI.restart+'Restart</button>':'<span class="chip">view only</span>')+
     (b.log?'<button class="btn sm ghost" data-a="log" title="Last 100 log lines">'+BI.log+'Logs</button>':'')+
     (b.toggle?'<button type="button" class="tsw sm'+(b.offb?' on':'')+'" role="switch" aria-checked="'+(b.offb?'true':'false')+'" data-a="toggle" title="Keep this service off at boot"><span class="tk" aria-hidden="true"></span><span class="tl">keep off</span><span class="ts">'+(b.offb?'on':'off')+'</span></button>':'');
-  return '<tr data-name="'+esc(b.name)+'"><td class="c-dot"><span class="sdot '+(b.bad?'bad':b.running?'run':'')+'" title="'+esc(b.state)+'"></span></td>'+
+  return '<tr data-name="'+esc(b.name)+'"><td class="c-dot"><span class="sdot '+(b.bad?'bad':b.running?'run':'')+'" title="'+esc(bQuiet(b)?Q_LAB[b.q]:b.state)+'"></span></td>'+
     '<td class="c-name"><div class="nm">'+botNameHtml(b.name,b.desc)+'</div>'+((botDesc(b.name)||b.desc)?'<div class="ds full">'+esc(botDesc(b.name)||b.desc)+'</div>':'')+
       (botInfo(b.name)&&botInfo(b.name).conn?'<div class="bconn"><span>connects</span> '+esc(botInfo(b.name).conn)+'</div>':'')+hostLine(b)+
       (b.name==='chat-orders'||b.name==='bot-chat-orders'?'<div class="bptr">Its workers appear under Chats. <button type="button" class="btn sm ghost" data-go="chats">Open Chats &rsaquo;</button></div>':'')+
       (b.extra?'<div class="small">'+esc(b.extra)+'</div>':'')+'</td>'+
-    '<td class="c-role">'+roleChip(b.role)+(b.running?'':' <span class="small">'+esc(b.state)+'</span>')+'</td>'+
+    '<td class="c-role">'+(bQuiet(b)?'<span class="chip nn">'+esc(Q_LAB[b.q])+'</span>':roleChip(b.role)+(b.running?'':' <span class="small">'+esc(b.state)+'</span>'))+'</td>'+
     '<td class="num">'+(b.uptime?esc(b.uptime):'')+'</td><td class="num c-mem">'+esc(b.mem||'')+'</td>'+
     '<td class="c-acts"><div class="acts">'+acts+'</div></td></tr>';
 }
 /* per-host status: lease-gated bots serve on the active computer and stand by on the other; the rest run on both */
 function hostLine(b){
   const act=(typeof hxS==='function'&&(hxS()||{}).active)||'', other=HOST==='laptop'?'phone':'laptop';
-  const me=b.bad?'failed':!b.running?'off':b.role==='serving'?'serving':b.role==='idling'||b.role==='standby'?'standby':b.inside?'in '+b.inside:'running';
+  const me=b.bad?'failed':bQuiet(b)?Q_LAB[b.q]:!b.running?'off':b.role==='serving'?'serving':b.role==='idling'||b.role==='standby'?'standby':b.inside?'in '+b.inside:'running';
   const gated=b.role==='serving'||b.role==='idling'||b.role==='standby';
   const ot=gated?(act===other?'serving':'standby'):b.inside?'in '+b.inside:b.onboth?'running (own copy)':'';
   const ch=(h,v)=>'<span class="hchip '+(/serving|running|in /.test(v)?'run':v==='failed'?'bad':'')+'">'+h+': '+esc(v)+'</span>';
@@ -749,6 +754,7 @@ async function act(action,name){
 }
 function wireBots(root){
   root.querySelectorAll('[data-name]').forEach(tr=>{const name=tr.dataset.name;
+    tr.querySelectorAll('[data-nn]').forEach(b=>b.onclick=()=>neededSet(b.dataset.nn,b.dataset.on==='1'));
     tr.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const a=b.dataset.a;
       if(a==='log'){go('logs');return loadLog(name);}
       if(a==='toggle')return act('toggle_off',name);
@@ -763,6 +769,7 @@ function wireBots(root){
    botFilter), then one card grid per group. Same data (/api/status), same actions and confirms (wireBots). ===== */
 const BC={open:new Set(),full:new Set(),last:null,f:(()=>{try{return localStorage.getItem('botFilter')||'all';}catch(e){return 'all';}})()};
 function bcStatus(b){
+  if(bQuiet(b))return ['nn',Q_LAB[b.q]];
   if(b.bad)return ['bad','failed'];
   if(!b.running)return ['off',b.offb?'kept off':'stopped'];
   if(b.role==='serving')return ['run','serving'];
@@ -780,10 +787,14 @@ const BCI={chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 function bcActs(b,endWord){
   const L=botInfo(b.name)?botLabel(b.name):b.name, ib=(a,cls,ic,t)=>'<button type="button" class="btn sm ic'+cls+'" data-a="'+a+'" title="'+t+'" aria-label="'+esc(t+' '+L)+'">'+ic+'</button>';
   let h='';
-  if(b.ctl)h+=ib('restart','',BI.restart,'Restart')+(b.running?ib('stop',' danger',BI.stop,endWord||'Stop'):ib('start',' go',BI.play,'Start'));
+  const nk=nnKey(b.name), canNN=NN_BOTS.includes(nk);
+  if(b.q==='not_needed')return '<button type="button" class="btn sm go" data-nn="'+esc(nk)+'" data-on="1" title="Mark it needed again and start it">Enable</button>'+(b.log?ib('log',' ghost',BI.log,'Logs'):'');
+  if(b.ctl&&!bQuiet(b))h+=ib('restart','',BI.restart,'Restart')+(b.running?ib('stop',' danger',BI.stop,endWord||'Stop'):ib('start',' go',BI.play,'Start'));
+  if(canNN&&!b.running)h+='<button type="button" class="btn sm ghost" data-nn="'+esc(nk)+'" data-on="0" title="Stops it for good and never shows it as a problem; Enable undoes it">Not needed</button>';
   if(b.log)h+=ib('log',' ghost',BI.log,'Logs');
   return h;
 }
+const NN_BOTS=['chat-orders','gchat-bridge','alert-watcher','teams-mediator','teams-keeper','telegram','scheduler','claude-cred-push'];
 function bcCard(b){
   const [cls,lab]=bcStatus(b), I=botInfo(b.name), name=I?I.label:b.name, ds=botDesc(b.name)||b.desc||'', conn=I&&I.conn;
   const chips='<span class="chip bst '+cls+'">'+esc(lab)+'</span>'+(b.running&&b.uptime?'<span class="chip" title="uptime">up '+esc(b.uptime)+'</span>':'')+
@@ -795,7 +806,7 @@ function bcCard(b){
     (b.name==='chat-orders'||b.name==='bot-chat-orders'?'<div class="bptr">Its workers appear under Chats. <button type="button" class="btn sm ghost" data-go="chats">Open Chats &rsaquo;</button></div>':'')+
     (b.toggle?'<div class="bc-kv"><span>boot</span><button type="button" class="tsw sm'+(b.offb?' on':'')+'" role="switch" aria-checked="'+(b.offb?'true':'false')+'" data-a="toggle" title="Keep this service off at boot"><span class="tk" aria-hidden="true"></span><span class="tl">keep off</span><span class="ts">'+(b.offb?'on':'off')+'</span></button></div>':'');
   return '<article class="bcard st-'+cls+'" data-name="'+esc(b.name)+'">'+
-    '<div class="bc-top"><span class="sdot '+(cls==='bad'?'bad':b.running?'run':'')+'" title="'+esc(b.state)+'"></span>'+
+    '<div class="bc-top"><span class="sdot '+(cls==='bad'?'bad':b.running?'run':'')+'" title="'+esc(bQuiet(b)?Q_LAB[b.q]:b.state)+'"></span>'+
       '<div class="bc-nm"><span class="bc-l">'+esc(name)+'</span><span class="bn-id">'+esc(b.name)+'</span></div></div>'+
     (ds?'<div class="bc-ds'+(BC.full.has(b.name)?' full':'')+'" title="tap to show all">'+esc(ds)+'</div>':'')+
     '<div class="bc-foot"><div class="bc-chips">'+chips+'</div><div class="bc-acts">'+bcActs(b)+'</div></div>'+
@@ -810,9 +821,11 @@ function bcGroups(rows){
 }
 function renderBotsView(){
   const L=BC.last; if(!L)return; const bots=L.bots;
-  const isOff=b=>!b.running||b.bad, up=bots.filter(b=>b.running&&!b.bad).length, down=bots.filter(isOff).length;
+  const isOff=b=>(!b.running||b.bad)&&!bQuiet(b), up=bots.filter(b=>b.running&&!b.bad).length, down=bots.filter(isOff).length,
+    quiet=bots.filter(bQuiet).length;
   const it=(k,v,cls,t)=>'<div class="bs-i'+(cls?' '+cls:'')+'"'+(t?' title="'+esc(t)+'"':'')+'><span class="bs-k">'+k+'</span><span class="bs-v">'+v+'</span></div>';
-  let h='<div class="bstrip">'+it('Running',up+'<small> / '+bots.length+'</small>','ok')+it('Not running',''+down,down?'bad':'quiet')+
+  let h='<div class="bstrip">'+it('Running',up+'<small> / '+(bots.length-quiet)+'</small>','ok')+it('Not running',''+down,down?'bad':'quiet')+
+    (quiet?it('Not in use',''+quiet,'quiet','grey: you do not use these, never counted as a problem'):'')+
     (L.host?it('Active host',esc(L.host.toUpperCase())):'')+
     it('Serving / standby',L.srv+'<small> / '+L.sb+'</small>','','lease-gated bots: serving on this computer / standing by')+(L.extra||[]).map(x=>it(x[0],x[1],x[2]||'',x[3])).join('')+'</div>';
   const att=bots.filter(b=>isOff(b)&&!b.inside);
@@ -821,15 +834,15 @@ function renderBotsView(){
       '<div class="battn-w"><span class="chip bst '+bcStatus(b)[0]+'">'+esc(bcStatus(b)[1])+'</span> '+esc(bcWhy(b))+'</div>'+
       '<div class="battn-a">'+(b.ctl?'<button type="button" class="btn sm primary" data-a="start">'+BI.play+'Start</button>':'<span class="chip">view only</span>')+
       (b.log?'<button type="button" class="btn sm ghost" data-a="log">'+BI.log+'Logs</button>':'')+'</div></div>').join('')+'</div>';
-  const G=bcGroups(bots), F=[['all','All',bots.length],['run','Running',up],['off','Stopped',down]].concat(G.map(g=>['g:'+g[0],g[1],g[3].length]));
+  const G=bcGroups(bots), F=[['all','All',bots.length],['run','Running',up],['off','Stopped',down]].concat(quiet?[['nn','Not in use',quiet]]:[]).concat(G.map(g=>['g:'+g[0],g[1],g[3].length]));
   if(!F.some(x=>x[0]===BC.f))BC.f='all';
   h+='<div class="bfilt" role="toolbar" aria-label="Filter bots">'+F.map(x=>'<button type="button" class="bf'+(x[0]===BC.f?' on':'')+'" data-bf="'+x[0]+'" aria-pressed="'+(x[0]===BC.f)+'">'+esc(x[1])+' <span>'+x[2]+'</span></button>').join('')+'</div>';
-  const pass=b=>BC.f==='all'||(BC.f==='run'&&!isOff(b))||(BC.f==='off'&&isOff(b))||BC.f==='g:'+botGroup(b.name);
+  const pass=b=>BC.f==='all'||(BC.f==='run'&&b.running&&!b.bad)||(BC.f==='off'&&isOff(b))||(BC.f==='nn'&&bQuiet(b))||BC.f==='g:'+botGroup(b.name);
   let any=0;
   h+=G.map(([k,lab,ds,r])=>{const rr=r.filter(pass); if(!rr.length)return ''; any+=rr.length;
-    const on=r.filter(b=>b.running&&!b.bad).length, off=r.length-on;
+    const on=r.filter(b=>b.running&&!b.bad).length, rq=r.filter(bQuiet).length, off=r.length-on-rq;
     return '<section class="bgrp bsec g-'+(BOT_GROUPS.some(g=>g[0]===k)?k:'core')+'"><div class="bgrp-h"><span class="bgrp-n">'+esc(lab)+'</span>'+
-      '<span class="bgrp-c'+(off?' bad':' run')+'" title="units running / total">'+on+'/'+r.length+' on</span><span class="sp"></span>'+
+      '<span class="bgrp-c'+(off?' bad':' run')+'" title="units running / total (not needed ones left out)">'+on+'/'+(r.length-rq)+' on</span>'+(rq?'<span class="bgrp-c nn">'+rq+' not in use</span>':'')+'<span class="sp"></span>'+
       (ds?'<span class="bgrp-d">'+esc(ds)+'</span>':'')+'</div><div class="bgrid">'+rr.map(bcCard).join('')+'</div></section>';}).join('');
   if(!any)h+='<div class="cdesc">Nothing matches this filter.</div>';
   $('bots').innerHTML=h; wireBots($('bots'));
@@ -1743,6 +1756,24 @@ function grpBadge(who,where){const g=groupOf(who,where);if(!g)return '';
   return '<span class="gchat-ic grp g-'+esc(g.id)+'" title="'+esc(g.platform+' \u00b7 '+g.name+' group')+'">'+(g.id==='client'?'':GCHAT_SVG)+'<b>'+esc(g.short)+'</b></span>';}
 function gxStamp(){return grpData?'Read live from the '+esc(grpData.host)+' at '+esc(grpData.built_local||grpData.built||'')+'. Read only.':'';}
 function kv(k,v){return '<div class="gx-kv"><span>'+k+'</span><b>'+v+'</b></div>';}
+/* 2026-12-10 "Not needed": a connector never set up is grey "Not set up", one the person does not want is grey
+   "Not needed" (bots off, never counted as a problem); only a connector that was set up and now fails is red. */
+function connStatus(c){return c.status||(c.not_needed?'not_needed':c.connected?'connected':c.soon?'not_set_up':'broken');}
+function connPill(st){const m={connected:['run','Connected'],broken:['bad','Not connected'],not_set_up:['nn','Not set up'],not_needed:['nn','Not needed']}[st]||['','?'];
+  return '<span class="pill '+m[0]+'"><span class="dot"></span>'+m[1]+'</span>';}
+function nnBtn(id,isOff){return isOff?'<button class="btn sm go" data-nn="'+esc(id)+'" data-on="1">Enable</button>':
+  '<button class="btn sm ghost" data-nn="'+esc(id)+'" data-on="0" title="Turns its bots off and never shows it as a problem; Enable undoes it">Not needed</button>';}
+async function neededSet(id,on){
+  if(!on&&!confirm('Mark '+id+' as Not needed? Its bots are stopped and it is never shown as a problem. You can Enable it again later.'))return;
+  try{const j=await post({action:'needed_set',id,needed:on});toast(j.msg||(j.ok?'saved':'failed'));}catch(e){toast(''+e);}
+  try{loadGroups(true);}catch(e){} try{refresh();}catch(e){}}
+const CONN_AI={gchat:'Set up Google Chat for AgentLord on this computer: follow Round 3a of INSTALL_WITH_AI.md (OAuth Desktop client, sign-in, which spaces and people). Interview me first.',
+  teams:'Set up Microsoft Teams for AgentLord on this computer: follow Round 3b of INSTALL_WITH_AI.md (msteams sign-in, where tasks run, which chats and people). Interview me first.',
+  telegram:'Set up Telegram for AgentLord: follow Round 3c of INSTALL_WITH_AI.md (BotFather token into config/env.secret, pair code). Interview me first.'};
+async function connAi(b,id){b.disabled=true;b.textContent='Starting\u2026';
+  try{const j=await post({action:'worker_request',label:(id==='gchat'?'Google Chat':id==='teams'?'Teams':'Telegram')+' setup',text:CONN_AI[id]||CONN_AI.gchat});
+    if(j.ok&&j.name){toast('Started');chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
+  catch(e){toast(''+e);} b.disabled=false;b.textContent='Set it up with Claude';}
 function stPill(on,txtOn,txtOff,soon){return '<span class="pill '+(soon?'':on?'run':'bad')+'"><span class="dot"></span>'+(soon?'Coming soon':on?txtOn:txtOff)+'</span>';}
 function renderConn(){
   if(!grpData)return;
@@ -1760,13 +1791,18 @@ function renderConn(){
       b+=c.connected?kv('How',esc(c.how||''))+kv('Status',esc(c.state||''))+(c.details||[]).map(x=>'<div class="gx-li">'+esc(x)+'</div>').join(''):
         '<p class="cdesc" style="margin:4px 0 0">Connect a Teams workspace so the bot can answer teammates there, with the same groups and rules.</p>';
     }
-    const btn=c.soon?'<button class="btn" disabled title="Not available yet">Connect</button>':
-      c.connected?'':'<button class="btn" disabled>Connect</button>';
-    return '<div class="panel cn-card'+(c.soon?' soon':'')+'"><div class="cn-h"><span class="cn-ic">'+(CN_IC[c.id]||'')+'</span>'+
+    const st=connStatus(c), nn=st==='not_needed', ns=st==='not_set_up';
+    if(nn)b='<p class="cdesc" style="margin:4px 0 0">Marked <b>Not needed</b>: its bots stay off and it never shows as a problem. Enable it any time.</p>';
+    else if(ns)b='<p class="cdesc" style="margin:4px 0 0">Not set up on this computer. Claude can walk you through it, or mark it Not needed if you do not use '+esc(c.name)+'.</p>';
+    const btn=nn?nnBtn(c.id,true):
+      (ns?'<button class="btn sm primary" data-cai="'+esc(c.id)+'">Set it up with Claude</button>':'')+(c.connected?'':nnBtn(c.id,false));
+    return '<div class="panel cn-card'+(nn||ns?' soon':'')+'"><div class="cn-h"><span class="cn-ic">'+(CN_IC[c.id]||'')+'</span>'+
       '<div class="cn-t"><b>'+esc(c.name)+'</b><small>'+esc(c.id==='telegram'?'Your own alerts and controls':'Team chat')+'</small></div>'+
-      stPill(c.connected,'Connected','Not connected',c.soon)+'</div><div class="cn-b">'+b+'</div>'+connSettings(c)+(btn?'<div class="cn-f">'+btn+'</div>':'')+'</div>';
+      connPill(st)+'</div><div class="cn-b">'+b+'</div>'+(nn||ns?'':connSettings(c))+(btn?'<div class="cn-f">'+btn+'</div>':'')+'</div>';
   }).join('')+rmCard();
   rmWire();
+  $('connList').querySelectorAll('[data-nn]').forEach(b=>b.onclick=()=>neededSet(b.dataset.nn,b.dataset.on==='1'));
+  $('connList').querySelectorAll('[data-cai]').forEach(b=>b.onclick=()=>connAi(b,b.dataset.cai));
   $('connStamp').innerHTML=gxStamp();
   $('connList').querySelectorAll('[data-cs]').forEach(b=>b.onclick=()=>connSave(b.dataset.cs,b.dataset.reset==='1'));
 }
@@ -1779,14 +1815,15 @@ let RM={};
 function rmCard(){const c=grpData&&grpData.remote; if(!c)return '';
   const f=(id,lab,val,ph,t)=>'<label class="rm-f"><span>'+lab+'</span><input id="rm_'+id+'" '+(t?'type="'+t+'" ':'')+'value="'+esc(val==null?'':val)+'" placeholder="'+esc(ph||'')+'"></label>';
   const m=RM.m||c.method, set=!!c.host;
-  const pill=RM.ok===true?['run','Reachable']:RM.ok===false?['bad','Not reachable']:set?['','Not tested']:['','Not set up'];
+  const rnn=!!c.not_needed&&!set;
+  const pill=rnn?['nn','Not needed']:RM.ok===true?['run','Reachable']:RM.ok===false?['bad','Not reachable']:set?['','Not tested']:['nn','Not set up'];
   const head='<div class="panel cn-card rm-card"><div class="cn-h"><span class="cn-ic">\uD83D\uDDA5\uFE0F</span><div class="cn-t"><b>Remote machine</b><small>Where client workers run (a cloud desktop, a VM, a spare PC)</small></div>'+
     '<span class="pill '+pill[0]+'"><span class="dot"></span>'+pill[1]+'</span></div><div class="cn-b">';
   if(!RM.edit){const how={'ssh-alias':'SSH alias <code>'+esc(c.host)+'</code>','aws-ssm':'AWS SSM <code>'+esc(c.host)+'</code>','ssh':'SSH to <code>'+esc(c.host)+'</code>'+(c.user?' as <code>'+esc(c.user)+'</code>':'')}[c.method]||esc(c.method);
     return head+(set?'<p style="margin:0 0 4px">Connected through '+how+(c.wake_workspace_id?' &middot; starts WorkSpace <code>'+esc(c.wake_workspace_id)+'</code> when it is off':'')+'.</p>':
-      '<p style="margin:0 0 4px">Not set up: client workers run on this computer.</p>')+
+      '<p style="margin:0 0 4px">'+(rnn?'Marked <b>Not needed</b>: client workers run on this computer.':'Not set up: client workers run on this computer.')+'</p>')+
     '<p class="small" style="margin:0 0 10px">New machine or a teammate setting this up? Let Claude do it: it asks a few questions (SSH, Tailscale or AWS SSM), installs what is missing, creates the key, tests it and saves it here.</p>'+
-    '<div class="rm-act"><button class="btn sm primary" id="rmAi">Set it up with Claude</button>'+(set?'<button class="btn sm" id="rmTest">Test connection</button>':'')+'<button class="btn sm ghost" id="rmEdit">Fill in myself</button><span class="small" id="rmMsg">'+esc(RM.msg||'')+'</span></div></div></div>';}
+    '<div class="rm-act">'+(rnn?nnBtn('remote',true):'<button class="btn sm primary" id="rmAi">Set it up with Claude</button>'+(set?'<button class="btn sm" id="rmTest">Test connection</button>':'')+'<button class="btn sm ghost" id="rmEdit">Fill in myself</button>'+(set?'':nnBtn('remote',false)))+'<span class="small" id="rmMsg">'+esc(RM.msg||'')+'</span></div></div></div>';}
   return head+
     '<div class="rm-m" role="radiogroup">'+[['ssh','SSH / Tailscale'],['ssh-alias','SSH alias'],['aws-ssm','AWS SSM']].map(x=>'<button class="btn sm'+(m===x[0]?' primary':' ghost')+'" data-rmm="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'+
     '<div class="rm-help">'+RM_HELP[m]+'</div><div class="rm-grid">'+

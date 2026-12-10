@@ -101,6 +101,19 @@ a folder by hand: `python3 core/claude_trust.py <folder> [claude-config-folder]`
 
 For each chosen connector run its round below.
 
+**Mark what they do not want as Not needed** (right after this round, and again whenever they say no to something
+later: the remote machine in Round 3b, the phone in Round 5). One command per connector; it also marks the bots that
+only exist for it, so they are never started and the dashboard shows them grey "Not needed" instead of red:
+
+```
+python3 core/needed.py off telegram        # or: gchat, teams, remote, phone; a single bot works too (e.g. scheduler)
+python3 core/needed.py list                # what is needed / not needed
+```
+
+They can undo it any time with the Enable button on the card (Settings > Connections or Settings > Bots), or
+`python3 core/needed.py on <id>`. A connector that is simply not set up yet (no login on this computer) shows grey
+"Not set up" with "Set it up with Claude", never red; only something that was set up and now fails is red.
+
 ### Round 3a: Google Chat
 
 1. Do they already have a Google Cloud OAuth **Desktop** client for the Chat API? If not, walk them through it:
@@ -176,6 +189,7 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 - **Install the dashboard as an app** (explain: open http://localhost:8899 in Chrome/Edge, install icon).
 - **Daily summary schedule** (example schedule).
 - **Phone as backup host** (optional module, Android + Termux: point them to the phone guide; it is set up separately).
+  Not chosen: `python3 core/needed.py off phone`.
 
 ### Round 6: start and verify
 

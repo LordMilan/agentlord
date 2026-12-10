@@ -129,7 +129,18 @@ def locked():
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def not_needed(service):
+    """The person marked this service (or its connector) Not needed (core/needed.py): it stays idle everywhere."""
+    try:
+        import needed
+        return bool(service) and needed.off(service)
+    except Exception:
+        return False
+
+
 def is_active(service=None):
+    if not_needed(service):
+        return False
     c = conf()
     pin = (c.get("pins") or {}).get(service or "")
     if pin:  # e.g. {"teams-requests": "phone"}: that service always runs there, whatever the lease says
@@ -162,7 +173,7 @@ class Gate:
             if self.was is not False:
                 print(time.strftime("%Y-%m-%d %H:%M:%S"), f"[lease] {self.service}: standby on {HOST}", flush=True)
                 self.was = False
-            mark(self.service, "idle")
+            mark(self.service, "off" if not_needed(self.service) else "idle")
             time.sleep(self.idle_sleep)
         became = self.was is not True
         if became:
