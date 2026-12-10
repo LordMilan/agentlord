@@ -5,8 +5,9 @@ added. Everything else is ignored, logged to run/access.log, and gets no reply.
 
 Who counts as added, per connector:
   Google Chat      a person in config/people.json "people" (matched by their Chat user id "users/<id>")
-  Microsoft Teams  a person in config/workspaces.json workspaces.<teams workspace>.people (matched by email, Teams
-                   user id or display name); 1:1 chats are only opened with these people in the first place
+  Microsoft Teams  a person in config/workspaces.json workspaces.<teams workspace>.people (matched by MRI or email,
+                   core/teams_id.py; the exact display name only as a last resort); 1:1 chats are only opened with
+                   these people in the first place
   Telegram         the one chat paired with the pair code (core/bridge.py) = the owner
   Dashboard        localhost only (+ the X-Dash header / token) = the owner
   Schedules        written by the owner (config/schedules.json, the dashboard, or an owner's worker)
@@ -99,16 +100,23 @@ def gchat_allowed(uid, owner=None):
 # ---------------------------------------------------------------------------------------------------------------
 # Microsoft Teams
 def teams_key(sender, ws="client"):
-    """The workspace people key of a Teams message sender, or None. sender = the message's "sender" (dict or name)."""
+    """The workspace people key of a Teams message sender, or None. sender = the message's "sender" (dict or name).
+    Matched by MRI or email first (core/teams_id.py); the exact full display name only when the entry and the
+    sender share no kind of id (never a first-name match: this is the allowlist)."""
+    import teams_id
     s = sender if isinstance(sender, dict) else {"displayName": sender}
-    ids = {_norm(s.get(k)) for k in ("email", "userPrincipalName", "upn", "mail", "id", "mri", "userId") if s.get(k)}
-    name = _norm(s.get("displayName") or s.get("name"))
-    for k, v in _ws_people(ws).items():
-        mine = {_norm(v.get(x)) for x in ("email", "id", "mri", "user") if v.get(x)}
-        if ids & mine:
+    si = teams_id.ident(s)
+    if s.get("id") and not si.get("mri"):
+        si["id"] = _norm(s.get("id"))
+    ppl = _ws_people(ws)
+    for k, v in ppl.items():
+        vi = teams_id.ident(v)
+        if v.get("id"):
+            vi["id"] = _norm(v.get("id"))
+        if any(si.get(x) and vi.get(x) and si[x] == vi[x] for x in ("mri", "email", "id")):
             return k
-    for k, v in _ws_people(ws).items():  # fall back to the exact display name
-        if name and _norm(v.get("name")) == name:
+    for k, v in ppl.items():  # last resort: the exact display name, only without a common kind of id
+        if teams_id.same(s, v, loose=False):
             return k
     return None
 

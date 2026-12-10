@@ -1,5 +1,5 @@
 {
- "_doc": "Copy to config/owner.json. Your display name (used as the sender label of your own messages), your IANA timezone, and the Claude Code config dirs workers may use (account 1 = first entry). Empty list = the CLAUDE_CONFIG_DIR of the bot/dashboard process, else ~/.claude. Set it explicitly: services do not inherit your terminal's CLAUDE_CONFIG_DIR. Check with: python3 core/claude_login.py",
+ "_doc": "Copy to config/owner.json. Your display name (used as the sender label of your own messages), your IANA timezone, and the Claude Code config dirs workers may use (account 1 = first entry). Empty list = the CLAUDE_CONFIG_DIR of the bot/dashboard process, else ~/.claude. Set it explicitly: services do not inherit your terminal's CLAUDE_CONFIG_DIR. Check with: python3 core/claude_login.py. \"teams\" (not in this example, added by the installer): your own Teams identity {mri, email, name}, written by `scripts/setup.py teams-me` (msteams me): the bots recognise your messages by this MRI / email, never by the typed name.",
  "name": "Owner",
  "timezone": "UTC",
  "claude_config_dirs": []

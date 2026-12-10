@@ -1,5 +1,7 @@
 #!/bin/bash -l
-# Remote (or local) agent for workspace Teams sessions (<prefix><key>, default CLIENT-teams-<key>).
+# Worker agent for workspace Teams sessions (<prefix><key>, default CLIENT-teams-<key>). Used LOCALLY too: when Teams
+# tasks run "On this computer" (the default) the bots run it straight from the repo as deploy/workspace/worker-agent.sh
+# (a symlink to this file) and nothing remote is needed. Only for "On a remote machine":
 # Install: copy this file, teams-rules.md, teams-settings.json, teams-guard.py and teams-tx.py into $AGENT_DIR on the
 # executor host (default ~/agentlord-remote). The bots call it over ssh (executor "remote"; the ssh command comes from
 # core/remote.py ssh_base(), set in Settings > Connections > Remote machine) or directly ("local"):

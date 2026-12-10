@@ -209,17 +209,34 @@ def teams():
     except Exception:
         st = {}
     if not st:
-        return {"id": "teams", "name": "Microsoft Teams", "kind": "chat", "connected": False, "soon": True, "alias": conns.alias("teams"),
+        return {"id": "teams", "name": "Teams", "kind": "chat", "connected": False, "soon": True, "alias": conns.alias("teams"),
                 "how": "msteams CLI (laptop only)", "state": "Not set up on this computer"}
     out = st.get("state") == "needs_login"
-    return {"id": "teams", "name": "Microsoft Teams", "kind": "chat", "connected": not out,
-            "alias": conns.alias("teams"),
+    return {"id": "teams", "name": "Teams", "kind": "chat", "connected": not out,
+            "alias": conns.alias("teams"), "executor": "remote" if _teams_where().startswith("on the remote") else "local",
             "how": "msteams CLI (Teams Login Keeper)",
             "state": ("Signed out: approve %s in Authenticator" % st["number"]) if out and st.get("number") else
                      "Signed out: sign-in page open" if out else "Signed in",
             "details": ["Teams Login Keeper checks every 5 min and renews by itself",
-                        "When Microsoft wants a real sign-in: Telegram + Needs you with the Authenticator number",
-                        "Teammate asks: Teams Requests reads them every %d s and hands them to a Claude worker" % conns.poll_s("teams", 60)]}
+                        "When Microsoft wants a real sign-in: %s with the Authenticator number" % ("Needs you" if needed.off("telegram") else "Telegram + Needs you"),
+                        "Teammate asks: Teams Requests reads them every %d s and hands them to a Claude worker" % conns.poll_s("teams", 60),
+                        "Tasks run: " + _teams_where(),
+                        "Your Teams identity: " + _teams_me()]}
+
+
+def _teams_where():
+    try:
+        import remote
+        if str(config.workspace("client").get("executor") or "local") == "remote" and remote.configured():
+            return "on the remote machine " + str(remote.load().get("host") or "")
+    except Exception:
+        pass
+    return "on this computer (nothing remote needed)"
+
+
+def _teams_me():
+    t = config.owner().get("teams") if isinstance(config.owner().get("teams"), dict) else {}
+    return (str(t.get("name") or "") + " (matched by id)") if t.get("mri") else "not saved yet (setup.py teams-me)"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -443,6 +460,17 @@ def _group(wid, w, co, host, ppl, rs, accs, orgs, static, gh, owner):
                              ("OWNER_RULES", "Your own tasks", "Workers you start from this dashboard (New task).")]:
         if rt.get(key) and (key == "RULES" or cid == "gchat"):
             rules.append({"key": key, "title": title, "when": when, "text": readable(rt[key], ppl, owner)})
+    if cid in ("gchat", "teams"):
+        try:  # default reply style (core/replystyle.py), editable: config/rules/reply-<conn>.md
+            import replystyle
+            rules.append({"key": "REPLY", "title": replystyle.LABEL[cid],
+                          "when": "Every %s reply a worker writes. %s" % (
+                              "Google Chat" if cid == "gchat" else "Teams",
+                              "The default (change it: edit config/rules/reply-%s.md, or ask Claude)." % cid
+                              if replystyle.is_default(cid) else "Your own text: config/rules/reply-%s.md." % cid),
+                          "text": replystyle.text(cid, config.owner_name())})
+        except Exception:
+            pass
     if cid in ("gchat", "teams"):
         try:  # the per-person Permissions block (core/perms.py), as the workers get it today
             import importlib

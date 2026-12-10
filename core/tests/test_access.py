@@ -302,6 +302,47 @@ class Login(unittest.TestCase):
         self.assertNotIn("NOLOGIN", r.stdout)
 
 
+class ReplyStyle(unittest.TestCase):
+    """The default reply style (core/replystyle.py) is in every teammate worker's prompt: the Chat one for a Google
+    Chat ask, the Teams one for a Teams ask; the person's own file wins over the default."""
+    def test_chat_ask_prompt_has_chat_style(self):
+        try:
+            import chat_orders as co
+        except (Exception, SystemExit) as e:
+            raise unittest.SkipTest("chat_orders not importable: %s" % e)
+        p = co.ask_prompt("spaces/TEAM1", "spaces/TEAM1/threads/t1", "ORDER-0100", "Alex Example", "please check X")
+        self.assertIn("Google Chat reply style", p)
+        self.assertIn("never put \"~\" before a number".lower(), p.lower())
+        self.assertIn("Bare URLs", p)
+        self.assertIn("*What changed*", p)
+        self.assertIn("*What's left*", p)
+        self.assertNotIn("Teams reply style", p)
+        self.assertNotIn("{owner}", p)
+
+    def test_teams_ask_prompt_has_teams_style(self):
+        try:
+            import teams_mediator as tm
+        except (Exception, SystemExit) as e:
+            raise unittest.SkipTest("teams_mediator not importable: %s" % e)
+        p = tm.prompt("t100", "Sam Example", None, "hello", True)
+        p = p if isinstance(p, str) else "\n".join(p)
+        self.assertIn("Teams reply style", p)
+        self.assertIn("No tables wider than 3 columns", p)
+        self.assertIn("**What's left**", p)
+        self.assertNotIn("Google Chat reply style", p)
+
+    def test_own_file_wins(self):
+        import replystyle
+        os.makedirs(os.path.join(CONF, "rules"), exist_ok=True)
+        with mock.patch.object(replystyle, "CONFIG", CONF):
+            self.assertTrue(replystyle.is_default("teams"))
+            replystyle.write_defaults()
+            with open(replystyle.path("teams"), "w") as f:
+                f.write("Teams reply style: always in German, {owner}.")
+            self.assertEqual(replystyle.text("teams", "Alex"), "Teams reply style: always in German, Alex.")
+            os.remove(replystyle.path("teams"))
+
+
 def tearDownModule():
     shutil.rmtree(TMP, ignore_errors=True)
 

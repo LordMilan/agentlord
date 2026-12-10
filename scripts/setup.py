@@ -17,6 +17,14 @@ Every subcommand only reads, or writes your own gitignored files under config/. 
                                                        use (or create) a space with only you as your notes space:
                                                        sets people.json chat_orders.notes_space + owner.user
   python3 scripts/setup.py teams-chats                 list your Teams chats with ids (+ your own notes chat)
+  python3 scripts/setup.py teams-me                    your own Teams identity (msteams me: MRI, email, full name)
+                                                       -> config/owner.json "teams" (how the bots know your messages)
+  python3 scripts/setup.py teams-person "<name or email>" [--key k] [--level read-only|changes|full] [--rules "..."]
+                                                       look the person up in Teams and add them with MRI + email +
+                                                       full display name (never just a typed name); ambiguous names
+                                                       list the matches, then give the email
+  python3 scripts/setup.py reply-style keep|show      keep the default chat reply style (writes config/rules/
+                                                       reply-gchat.md + reply-teams.md, never over their own) / print it
   python3 scripts/setup.py folder ~/agentlord-work     create a worker folder (inside your home folder)
   python3 scripts/setup.py telegram-pair               new TELEGRAM_PAIR_CODE in config/env.secret (prints the code
                                                        to send to your bot once; never prints the other secrets)
@@ -139,6 +147,14 @@ def cmd_check(a):
     for n in ("owner", "brand", "connections", "people"):
         row("config/%s.json" % n, os.path.exists(os.path.join(CONF, n + ".json")), "present" if
             os.path.exists(os.path.join(CONF, n + ".json")) else "not yet", False)
+    own = _read(os.path.join(CONF, "owner.json"), {}) or {}
+    con = ((_read(os.path.join(CONF, "connections.json"), {}) or {}).get("connections") or {})
+    if (con.get("teams") or {}).get("enabled"):
+        tid = own.get("teams") or {}
+        row("Teams: your identity", bool(tid.get("mri")), tid.get("name") or "not saved (run: setup.py teams-me)", False)
+    if (con.get("gchat") or {}).get("enabled"):
+        uid = ((_read(os.path.join(CONF, "people.json"), {}) or {}).get("owner") or {}).get("user")
+        row("Google Chat: your user id", bool(uid), uid or "not saved (run: setup.py gchat-notes ...)", False)
     cc = os.environ.get("CLAUDE_CONFIG_DIR") or ""
     row("Claude folder of this session", True, cc or "~/.claude (Claude's default; CLAUDE_CONFIG_DIR not set)")
     row("timezone (detected)", True, _tz())
@@ -314,6 +330,52 @@ def cmd_teams_chats(a):
     return 1
 
 
+def _teams_id():
+    import teams_id
+    return teams_id
+
+
+def cmd_teams_me(a):
+    t = _teams_id()
+    try:
+        p = t.me()
+    except Exception as e:
+        print("could not read your Teams profile (%s); sign in first: msteams login" % str(e)[:120])
+        return 1
+    if not p.get("mri"):
+        print("msteams me returned no MRI; sign in first: msteams login")
+        return 1
+    if not os.path.exists(os.path.join(CONF, "owner.json")):
+        print("config/owner.json does not exist yet: run `setup.py owner \"<your name>\"` first")
+        return 1
+    d = t.save_owner(p)
+    print("your Teams identity saved to config/owner.json: %s <%s> %s" % (d.get("name"), d.get("email", "?"), d.get("mri")))
+
+
+def cmd_teams_person(a):
+    t = _teams_id()
+    ok, msg, res = t.add_person(a.query, key=a.key, level=a.level, rules=a.rules)
+    print(msg)
+    if not ok and res:
+        for r in res:
+            print("  %-36s %-34s %s" % (r.get("name", ""), r.get("email", ""), r.get("mri", "")))
+        print("run again with the email of the right person")
+    return 0 if ok else 1
+
+
+def cmd_reply_style(a):
+    import replystyle
+    if a.what == "keep":
+        for p in replystyle.write_defaults():
+            print("wrote", os.path.relpath(p, ROOT))
+        print("reply style kept (edit config/rules/reply-gchat.md / reply-teams.md any time)")
+        return 0
+    for c in replystyle.DEFAULTS:
+        print("== %s (%s)" % (replystyle.LABEL[c], "default" if replystyle.is_default(c) else "your file"))
+        print(replystyle.text(c))
+        print()
+
+
 def cmd_folder(a):
     """Create a worker folder (e.g. ~/agentlord-work) inside the home folder."""
     p = os.path.abspath(os.path.expanduser(a.path))
@@ -373,6 +435,14 @@ def main():
     x.add_argument("--yes", action="store_true", help="the person agreed to create the space")
     x.add_argument("--space")
     sp.add_parser("teams-chats")
+    sp.add_parser("teams-me")
+    x = sp.add_parser("teams-person")
+    x.add_argument("query")
+    x.add_argument("--key")
+    x.add_argument("--level", choices=["read-only", "changes", "full"])
+    x.add_argument("--rules")
+    x = sp.add_parser("reply-style")
+    x.add_argument("what", choices=["keep", "show"])
     sp.add_parser("telegram-pair")
     x = sp.add_parser("folder")
     x.add_argument("path")

@@ -226,6 +226,7 @@ body[data-sec=home] .rlogo{box-shadow:0 0 0 2px rgba(61,255,192,.35),0 0 20px rg
 #hxTopo .lnl{font-family:inherit;font-size:10px;font-weight:800;letter-spacing:.16em}
 #hxTopo .ln.work .lnl{fill:#6dffa8}#hxTopo .ln.client .lnl{fill:#ffb547}#hxTopo .ln.core .lnl{fill:#8fb3ad}#hxTopo .ln.ctl .lnl{fill:#a99dff}
 #hxTopo .col{fill:#5f8a86;font-size:9.5px;letter-spacing:.18em;font-family:inherit}
+body.single .hx-legend .remote{display:none}
 .hx-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:var(--hx-d);margin-top:6px}
 .hx-legend .l::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 .hx-legend .run::before{background:var(--hx-g)}.hx-legend .remote::before{background:var(--hx-c)}.hx-legend .wait::before{background:var(--hx-a)}
@@ -542,7 +543,7 @@ function hxBot(b,S){
   if(u.bad)return {c:'down',t:'failed on '+HOST};
   if(S.active&&S.active!==HOST)return {c:'remote',t:'serving · '+S.active};
   if(u.running&&u.role!=='idling'&&u.role!=='standby')return {c:'run',t:'serving'+(u.uptime?' · up '+u.uptime:'')};
-  return u.running?{c:'idle',t:'standby'}:{c:'down',t:'stopped'};
+  return u.running?{c:'idle',t:SINGLE?'idle':'standby'}:{c:'down',t:'stopped'};
 }
 function hxSt(w){
   if(w.status==='needs you'||(w.crashed&&w.resumable&&!w.live))return 'wait';
@@ -586,7 +587,10 @@ function hxHero(){
   const S=hxS();
   $('hxClock').textContent=hxClock(); $('hxDate').textContent=HX_D.format(new Date())+' '+TZ_LABEL;
   if(!S)return;
-  const a=(S.active||'?').toUpperCase(), b=S.beat, k=$('hxTHost');
+  const k=$('hxTHost');
+  if(SINGLE){$('hxHost').textContent='THIS COMPUTER';$('hxBeat').textContent='';hxTileLv(k,'ok');
+    k.title='Single computer'+(HOSTNAME?' ('+HOSTNAME+')':'')+': every bot runs here';return;}
+  const a=(S.active||'?').toUpperCase(), b=S.beat;
   $('hxHost').textContent=a;
   hxTileLv(k,b==null?'warn':b<180?'ok':b<S.failover?'warn':'bad');
   $('hxBeat').textContent=S.releasing?'handover':(narrow.matches?'':'beat ')+(b==null?'--':hxDurS(b));
@@ -637,6 +641,8 @@ function hxAlert(){
   $('hxTick').style.setProperty('--d',Math.max(14,P.length*12)+'s');
 }
 
+/* Teams tasks run on this computer (executor local, the default) unless a remote machine is set up */
+function hxTeamsLocal(){const t=(grpData&&grpData.connections||[]).find(c=>c.id==='teams');return !t||t.executor!=='remote';}
 /* ---------- topology: two workspace lanes (Google Chat team / Teams client) + a slim Core strip ---------- */
 function hxTopo(){
   const S=hxS(), svg=$('hxTopo'); if(!svg)return;
@@ -725,8 +731,9 @@ function hxTopo(){
   // the executor the client workspace's workers run on: REMOTE (ssh host) or LOCAL; state from /api/activity "ws" if any
   const w=A.ws||{}, ws=(w.state||'').toUpperCase();
   const wc=ws==='AVAILABLE'||ws==='UP'?'run':/STARTING|PENDING|REBOOTING/.test(ws)?'wait':ws==='STOPPED'?'idle':ws.startsWith('ERROR')||ws==='DOWN'?'down':'idle';
-  Object.assign(nodes.ws,{label:'REMOTE',sub:ws?(ws.toLowerCase()+' · '+hxAgo(w.t)+' ago'):'executor · state not read',c:wc,cls:'hub',k:'bots',
+  Object.assign(nodes.ws,{label:hxTeamsLocal()?'ON THIS COMPUTER':'REMOTE',sub:ws?(ws.toLowerCase()+' · '+hxAgo(w.t)+' ago'):'executor · state not read',c:wc,cls:'hub',k:'bots',
     tip:'Executor of the '+LANE_C+' workspace (local tmux or a remote machine over ssh). State = the last one read.'});
+  if(hxTeamsLocal()&&!ws)Object.assign(nodes.ws,{sub:'Claude workers here',c:'run',tip:'Teams tasks run on this computer (no remote machine needed)'});
   edges.push(['db0','ws',tr.c==='run'?(tBusy?'busy':wc==='run'?'on':'idle'):'idle']);  // Teams asks -> executor Claude
   if(!dk.length)Object.assign(nodes.dw0,{label:'no Teams asks',sub:'Claude on the executor',c:'idle',cls:'off'});
   dk.forEach((p,i)=>{Object.assign(nodes['dw'+i],{label:firstName(p.who)+' · Teams ask',sub:p.st==='work'?(p.hint||'running'):p.title,
@@ -735,13 +742,19 @@ function hxTopo(){
     edges.push(['ws','dw'+i,p.st==='work'?'busy':p.st==='wait'?'wt':p.ended?'off':'idle']);});
   // ----- Core strip -----
   [['telegram','c0'],['gchat-bridge','c1']].forEach(([k,id])=>{const x=st(k);
-    Object.assign(nodes[id],{label:botLabel(k),sub:({run:'on',remote:'remote',idle:'standby',down:'down'}[x.c]||x.c),c:x.c,k:'bots',cls:'bt',tip:botLabel(k)+' ('+k+'): '+botDesc(k)+' — '+x.t});});
+    Object.assign(nodes[id],{label:botLabel(k),sub:({run:'on',remote:'remote',idle:SINGLE?'idle':'standby',down:'down'}[x.c]||x.c),c:x.c,k:'bots',cls:'bt',tip:botLabel(k)+' ('+k+'): '+botDesc(k)+' — '+x.t});});
   const tm=S?hxInfra(HX_INFRA[0],S):{c:'idle',t:'...'};
   Object.assign(nodes.c2,{label:'Session Keeper',sub:'tmux '+({run:'up',down:'down'}[tm.c]||tm.c),c:tm.c,k:'bots',cls:'bt',tip:'Session Keeper: '+botDesc('bot-tmux')+' — '+tm.t});
   const bOk=S&&S.beat!=null&&S.beat<S.failover;
   Object.assign(nodes.lease,{label:'HOST LEASE',sub:S?'seq '+(S.seq==null?'-':S.seq)+' · '+(S.beat==null?'--':hxDur(S.beat)):'...',c:bOk?'run':'down',cls:'hub big',k:'lease',tip:'Host Lease: '+botDesc('bot-host')});
   ['laptop','phone'].forEach(h=>{const on=act===h;Object.assign(nodes[h],{label:h.toUpperCase()+(h===HOST?' *':''),sub:on?'ACTIVE · runs bots':'standby',c:on?'run':'idle',cls:'big'+(on?' act':''),k:'lease'});
     edges.push(['lease',h,on?'on':'idle']);});
+  // single computer: no lease, no phone; the one host sits where LEASE/HOST were and every source feeds it
+  if(SINGLE){const L=nodes.laptop; L.x=wide?319:W/2;
+    for(let i=edges.length-1;i>=0;i--){const e=edges[i];if(e[0]==='lease')e[0]='laptop';if(e[1]==='lease')e[1]='laptop';
+      if(e[0]===e[1]||e[0]==='phone'||e[1]==='phone')edges.splice(i,1);}
+    delete nodes.lease; delete nodes.phone;
+    Object.assign(L,{label:'THIS COMPUTER',sub:'runs every bot',c:'run',cls:'big act',k:'bots',tip:'Single computer'+(HOSTNAME?' ('+HOSTNAME+')':'')+': every bot runs here'});}
   // ----- geometry -----
   const box=n=>({w:n.w||nw,h:nh});
   const path=(a,b)=>{const P1=nodes[a],P2=nodes[b];if(!P1||!P2||P1.label==null||P2.label==null)return '';
@@ -751,8 +764,8 @@ function hxTopo(){
   const rm=HXRM.matches;
   let h='';
   lanes.forEach(([k,lab,y,hh])=>{h+='<g class="ln '+k+'"><rect x="2" y="'+y+'" width="'+(W-4)+'" height="'+hh+'" rx="10"/><text class="lnl" x="'+(k==='client'&&wide?W-14:14)+'" y="'+(y+15)+'"'+(k==='client'&&wide?' text-anchor="end"':'')+'>'+esc(lab)+
-    (k==='ctl'?' · '+((act||'?').toUpperCase())+' runs the bots':k==='core'?' · shared plumbing':k==='work'?' · Google Chat':' · Teams')+'</text></g>';});
-  if(wide)['SOURCES','LEASE','HOST','BOTS','WORKERS · TARGETS'].forEach((t,i)=>{h+='<text class="col" x="'+[72,246,392,560,752][i]+'" y="16" text-anchor="middle">'+t+'</text>';});
+    (k==='ctl'?(SINGLE?' · this computer runs the bots':' · '+((act||'?').toUpperCase())+' runs the bots'):k==='core'?' · shared plumbing':k==='work'?' · Google Chat':' · Teams')+'</text></g>';});
+  if(wide)(SINGLE?['SOURCES','','COMPUTER','BOTS','WORKERS · TARGETS']:['SOURCES','LEASE','HOST','BOTS','WORKERS · TARGETS']).forEach((t,i)=>{h+='<text class="col" x="'+[72,246,392,560,752][i]+'" y="16" text-anchor="middle">'+t+'</text>';});
   let pi=0; HX.ne=0;
   // edge labels sit ON the line (placed after render with getPointAtLength), so they never cover a node
   let lbls='';
@@ -774,7 +787,7 @@ function hxTopo(){
     const L=e.getTotalLength(), p=e.getPointAtLength(L*(+el.dataset.f||.5)); el.setAttribute('x',p.x); el.setAttribute('y',p.y+3+(+el.dataset.dy||0));});
   HX.pk=[...svg.querySelectorAll('.pk')].map(el=>{const e=svg.querySelector('#hxE'+el.dataset.e);return {el,e,len:e.getTotalLength(),dur:+el.dataset.dur,off:+el.dataset.off};});
   hxPackets(performance.now());
-  $('hxTopoS').textContent=act?'lease: '+act:'live';
+  $('hxTopoS').textContent=SINGLE?'live':act?'lease: '+act:'live';
 }
 function hxPackets(ts){(HX.pk||[]).forEach(p=>{const f=((ts/1000)/p.dur+p.off)%1, pt=p.e.getPointAtLength(f*p.len);
   p.el.setAttribute('cx',pt.x.toFixed(1));p.el.setAttribute('cy',pt.y.toFixed(1));});}
@@ -842,7 +855,7 @@ function hxAttn(){
     const used=HX_BOTS.filter(b=>{const u=S.by[HOST==='laptop'?b[1]:b[2]];return !(u&&bQuiet(u));}).length;
     if(!down.length)add('SYSTEM',0.04,'bots · ok','All '+used+' lease bots in use are serving or on standby',{go:'bots'});
     const b=S.beat, f=S.failover||600;
-    if(b!=null)add('SYSTEM',b<180?0.08:b<f?0.5+0.3*(b-180)/Math.max(1,f-180):0.95,'lease · '+hxDurS(b),'Host lease: '+(S.active||'?')+' beat '+hxDur(b)+' ago (failover after '+f+' s)',{go:'lease'});
+    if(SINGLE){}else if(b!=null)add('SYSTEM',b<180?0.08:b<f?0.5+0.3*(b-180)/Math.max(1,f-180):0.95,'lease · '+hxDurS(b),'Host lease: '+(S.active||'?')+' beat '+hxDur(b)+' ago (failover after '+f+' s)',{go:'lease'});
     else add('SYSTEM',0.5,'lease · ?','Host lease beat not read yet',{go:'lease'});
   }
   (A.alerts||[]).forEach(a=>{const age=now-(a.t||0); if(age>6*3600||/already handled|not urgent|resolved|\bOK\b/i.test(a.text||''))return;
@@ -981,7 +994,7 @@ function hxHtop(){
   if(narrow.matches){  // 2026-12-07 ui2: phones get one card per worker (title, person, state, time), no wide table
     $('hxProcs').innerHTML='<div class="hx-wcs">'+show.map(p=>'<button type="button" class="hx-wc '+p.st+(p.ended?' ended':'')+'" data-hxo="'+esc(p.name)+'" data-h="'+esc(p.host)+'" title="Open '+esc(p.name)+'">'+
       '<span class="t">'+esc(p.title||p.name)+'</span><span class="m"><span class="u">'+esc(userOf(p.who))+'</span><span class="stt">'+HX_W[p.st].toLowerCase()+'</span>'+
-      '<span class="id">'+esc(p.name)+(p.host==='phone'?' · phone':'')+'</span><span class="ago">'+hxWhen(p)+'</span></span></button>').join('')+'</div>';
+      '<span class="id">'+esc(p.name)+(p.host==='phone'&&!SINGLE?' · phone':'')+'</span><span class="ago">'+hxWhen(p)+'</span></span></button>').join('')+'</div>';
     return;}
   const bar=p=>{const age=Date.now()/1000-p.t, n=Math.max(0,Math.round(10*(1-Math.min(1,age/7200))));
     return '<span class="hx-bar bar">'+Array.from({length:10},(_,i)=>'<i class="'+(i<n?'on'+(i>=8?' r':i>=6?' y':''):'')+'"></i>').join('')+'</span>';};
@@ -990,7 +1003,7 @@ function hxHtop(){
     const hint=p.st==='work'&&p.hint?p.hint:(p.hint&&p.live?p.hint+' · ':'')+(p.title||'');
     h+='<div class="hx-tr '+p.st+(p.ended?' ended':'')+'" data-hxo="'+esc(p.name)+'" data-h="'+esc(p.host)+'" role="button" tabindex="0" title="Open '+esc(p.name)+(p.ask?': '+esc(p.ask):'')+'">'+
       '<span><i class="led"></i></span><span class="id">'+esc(p.name)+'</span><span class="u">'+esc(userOf(p.who))+'</span>'+
-      '<span class="grp-c">'+(g?'<span class="grp">'+esc(g.short)+'</span>':'')+'</span><span class="h">'+(/^TEAMS-/.test(p.name)?'REMOTE':p.host==='phone'?'PHONE':'LAPTOP')+'</span>'+
+      '<span class="grp-c">'+(g?'<span class="grp">'+esc(g.short)+'</span>':'')+'</span><span class="h">'+(/^TEAMS-/.test(p.name)?(hxTeamsLocal()?'LOCAL':'REMOTE'):SINGLE?'LOCAL':p.host==='phone'?'PHONE':'LAPTOP')+'</span>'+
       '<span class="stt">'+HX_W[p.st]+'</span><span class="hint">'+esc(hint)+'</span><span class="ago" title="last activity '+esc(p.t?HX_DM.format(new Date(p.t*1000))+' '+nptTime(p.t)+' '+TZ_LABEL:'?')+'">'+hxWhen(p)+'</span>'+bar(p)+'</div>';});
   $('hxProcs').innerHTML=h;
 }
@@ -1034,6 +1047,7 @@ $('hxLogMore').addEventListener('click',()=>{HX.logMore=!HX.logMore;hxLog();});
 function hxSysEvents(){
   const S=hxS(); if(!S)return;
   const out=[], now=Math.floor(Date.now()/1000);
+  if(SINGLE)HX.prevLease=S.active;
   if(HX.prevLease!==S.active){out.push({k:'L|'+S.active+'|'+now,t:now,cls:'sys',tag:'LEASE',m:(HX.prevLease?'handover '+HX.prevLease+' -> ':'')+'ACTIVE='+(S.active||'?')+' seq '+S.seq+' · last beat '+hxDur(S.beat)+' ago'});HX.prevLease=S.active;}
   const cur={}; HX_BOTS.forEach(b=>{cur[b[0]]=hxBot(b,S).c;});
   if(!HX.prevBots){const up=Object.values(cur).filter(c=>c==='run'||c==='remote').length;

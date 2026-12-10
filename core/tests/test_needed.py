@@ -30,10 +30,28 @@ class T(unittest.TestCase):
         self.assertIn("telegram", ids)
         self.assertTrue(needed.off("bot-telegram") and needed.off("telegram-bridge"))
         self.assertFalse(needed.off("bot-chat-orders"))
-        self.assertEqual(needed.summary(), {"connectors": ["telegram"], "bots": ["telegram"]})
+        sm = needed.summary()
+        self.assertEqual((sm["connectors"], sm["bots"]), (["telegram"], ["telegram"]))
         needed.set_needed("telegram", True)
         self.assertFalse(needed.off("bot-telegram"))
-        self.assertEqual(needed.summary(), {"connectors": [], "bots": []})
+        sm = needed.summary()
+        self.assertEqual((sm["connectors"], sm["bots"]), ([], []))
+
+    def test_optional_bots_off_on_a_fresh_install(self):
+        """A first setup (no phone peer, no VAPID keys) never runs the optional bots: grey "optional", not red."""
+        for b in ("bot-host", "order-sync", "cred-sync", "claude-cred-push", "push", "alert-watcher", "bot-alert"):
+            self.assertTrue(needed.optional_off(b), b)
+            self.assertEqual(needed.quiet(b, {}), "optional", b)
+        for b in ("chat-orders", "teams-mediator", "telegram", "scheduler"):  # the core path is never optional
+            self.assertFalse(needed.optional_off(b), b)
+        self.assertIn("bot-host", needed.summary()["optional_off"])
+        for k, v in needed.OPTIONAL.items():  # every optional bot has a purpose line and a setup prompt for Claude
+            self.assertTrue(v["purpose"] and "AskUserQuestion" in v["prompt"] and "optional-on " + k in v["prompt"], k)
+        ok, _ = needed.set_optional("alert-watcher", True)
+        self.assertTrue(ok)
+        self.assertFalse(needed.optional_off("bot-alert"))
+        self.assertIsNone(needed.quiet("bot-alert", {}))
+        self.assertFalse(needed.set_optional("chat-orders", True)[0])
 
     def test_gchat_marks_three_bots(self):
         needed.set_needed("gchat", False)

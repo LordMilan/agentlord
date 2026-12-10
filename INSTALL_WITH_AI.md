@@ -105,7 +105,7 @@ a folder by hand: `python3 core/claude_trust.py <folder> [claude-config-folder]`
 ### Round 2: where your team's asks come from (multiSelect)
 
 - **Google Chat** (spaces and DMs of a Google Workspace account)
-- **Microsoft Teams** (chats via the msteams-mcp sign-in, no Azure app needed)
+- **Teams** (Microsoft Teams chats via the msteams-mcp sign-in, no Azure app needed)
 - **Telegram** (your own remote control: talk to your sessions from the phone)
 - **None for now** (dashboard + your own tasks only)
 
@@ -144,14 +144,19 @@ They can undo it any time with the Enable button on the card (Settings > Connect
 5. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
    `python3 scripts/setup.py conn gchat on --alias WORK --poll 20`.
 
-### Round 3b: Microsoft Teams
+### Round 3b: Teams (Microsoft Teams)
 
 1. Install msteams-mcp (Node) in `~/.local/share/agentlord/msteams` after asking; sign in with `msteams login`
    (a browser opens; they approve with Authenticator; the number also shows in the dashboard's "Waiting for you").
-2. **Where should Teams tasks run?** (single select)
-   - **On this computer** (direct: a local Claude worker per person)
+2. **Their own Teams identity**: `python3 scripts/setup.py teams-me` (reads `msteams me`: MRI `8:orgid:...`, email and
+   full display name, saved to `config/owner.json` `"teams"`). This is how the bots recognise the owner's own messages.
+   Never rely on the name typed in Round 1: Teams may show "Alex Morgan" where they typed "alex".
+3. **Where should Teams tasks run?** (single select)
+   - **On this computer (Recommended)**: a local Claude worker per person, right here. Nothing remote is needed: no
+     ssh, no remote machine, no extra setup. Pick this unless the work tools only live on another machine.
    - **On a remote machine** (e.g. an AWS WorkSpace or another PC where the work tools and access live)
-3. If remote, **how do we reach it?** (single select, explain each):
+   On this computer: mark the remote machine Not needed (`python3 core/needed.py off remote`) and skip step 4.
+4. Only if remote, **how do we reach it?** (single select, explain each):
    - **SSH alias** already in `~/.ssh/config` -> ask the alias name.
    - **AWS SSM** (no open ports) -> instance id `mi-...`/`i-...`, user, key path, AWS profile + region; check the AWS CLI
      and the Session Manager plugin are installed here.
@@ -169,12 +174,18 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    THERE: `ssh ... 'claude auth status'` must say `"loggedIn": true` (if they use a non-default folder there, set
    `claude_config_dir` in `remote.json` and prefix the check with `CLAUDE_CONFIG_DIR=<folder>`); if not, they ssh in,
    run `claude` and `/login`. Copy `deploy/workspace/*` into the remote dir (default `~/agentlord-remote`) and finish
-   with one `ssh ... '<dir>/remote-agent.sh login'` (must print `LOGIN`). Settings > Connections > Remote machine >
+   with one `ssh ... '<dir>/remote-agent.sh login'` (must print `LOGIN`; the same script runs locally as
+   `deploy/workspace/worker-agent.sh` when tasks run on this computer). Settings > Connections > Remote machine >
    Test connection reports the same.
-4. Which people / group chats should become tasks? (`python3 scripts/setup.py teams-chats` lists them, multiSelect),
-   alias and check interval: `python3 scripts/setup.py conn teams on --alias CLIENT --poll 60`. Only these people reach a worker; in a group chat everyone else is ignored, so
-   give each person their Teams email (and the exact display name) in `workspaces.client.people`.
-5. **Their own notes chat** (the Teams chat with themselves, id `48:notes`): offer it as a way to give Claude their
+5. Which people / group chats should become tasks? (`python3 scripts/setup.py teams-chats` lists the chats,
+   multiSelect), alias and check interval: `python3 scripts/setup.py conn teams on --alias CLIENT --poll 60`. Only these
+   people reach a worker; in a group chat everyone else is ignored.
+   **Add each person by looking them up, never by a typed short name**: `python3 scripts/setup.py teams-person "<name
+   or email>" [--level read-only|changes|full]` resolves them in Teams (`msteams people` / `person`) and saves MRI +
+   email + full display name in `config/local/workspaces.json`. When a name matches several people it lists them: ask
+   which one and run it again with the email. (The dashboard's Teams card has the same "Look up + add" box; entries
+   that still hold only a name are resolved once when the Teams bot starts, and that is logged.)
+6. **Their own notes chat** (the Teams chat with themselves, id `48:notes`): offer it as a way to give Claude their
    OWN tasks from Teams. Set `"notes_chat": "48:notes"` under `connections.teams` in `config/connections.json`. Only
    their own messages that start with `cc ` become tasks (session `<prefix>notes`, owner safety profile); the answer is
    posted back into that chat. Other notes they write there are left alone. Works with no teammates listed.
@@ -192,7 +203,13 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 1. One workspace per connector by default (work = Google Chat, client = Teams). Ask if they want different names.
 2. For each workspace: working folder for workers (create it with `python3 scripts/setup.py folder <path>`), and 3-6 rules in plain words (e.g. "ask me before any production
    change", "never delete data", "reply in the asker's thread"). Write `config/workspaces.json` + `config/rules/<ws>.md`.
-3. **Worker safety** (explain the trade-off):
+3. **Reply style** for what workers write in Google Chat / Teams as them. Show it with
+   `python3 scripts/setup.py reply-style show` (short, first person, 1-3 lines per point, Chat formatting only, bare
+   URLs, "about" instead of "~", one clear question when something is needed, same thread, English). Ask: **keep the
+   default reply style?** (single select) **Keep (Recommended)** -> `python3 scripts/setup.py reply-style keep`;
+   **Change** -> write their wording into `config/rules/reply-gchat.md` / `reply-teams.md` (`{owner}` = their name).
+   Shown and editable later in Settings > Groups > Rules.
+4. **Worker safety** (explain the trade-off):
    - Permission mode for teammates' tasks: ask every time (safest, the default), accept edits, or skip permissions (fastest,
      risky).
    - Sandbox teammates' workers (bubblewrap, Linux only): which folders they may write, read, and which are hidden.
@@ -200,7 +217,7 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
      `DROP TABLE`, deleting cloud resources).
    - Save the choice with `python3 scripts/setup.py safety --teammate default --limits suggested` (modes: default,
      acceptEdits, plan, bypass; `--owner` for their own tasks). Extra limits or folders: Settings > Safety.
-4. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
+5. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
    (`read-only` = look things up and answer, `changes` = non-prod changes (default), `full` = may also ask for
    production work) and optional extra rules in plain words (e.g. "only the demo-api repo"). Write them as `level`
    and `rules` on that person's entry (`config/people.json` people / `config/workspaces.json` workspaces.<id>.people).
@@ -211,6 +228,10 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 - **Push notifications** to the browser/phone app (generate VAPID keys with `python3 core/webpush.py gen` into
   `config/env.secret`; `pip install --user cryptography` if missing).
 - **Run as services** (systemd --user units from `deploy/laptop/systemd/`, paths adjusted to this folder; ask first).
+  Install ONLY the units of the core path they chose: `bot-dashboard` + `bot-tmux`, `bot-chat-orders` + `bot-gchat`
+  for Google Chat, `bot-teams-requests` + `bot-teams` for Teams, `bot-telegram` if Telegram was chosen,
+  `bot-scheduler`, and `bot-host` only with two computers (the phone module). Nothing else: Alarm Triage, Push, Login
+  Sync, Order sync and Host Lease are optional and show as grey "Optional · off" until they are set up.
   No systemd (macOS, WSL without systemd, a container): `scripts/agentlord.sh start` runs the dashboard and the bots of
   the connectors that are on (`stop`, `status`, `restart`; logs in `run/<name>.out`).
 - **Install the dashboard as an app** (explain: open http://localhost:8899 in Chrome/Edge, install icon).
@@ -233,3 +254,6 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    only looks at files git would commit, so their own gitignored config never counts) and `git status` (no tracked
    file changed).
 5. Summary table: connector, alias, where tasks run, safety mode, what is not set up and where to add it later.
+6. Tell them in one line: "More bots can be set up later from Settings > Bots with **Set up with Claude**" (Alarm
+   Triage, Push notifications, and the two-computer bots). Each opens a chat where Claude explains the bot, asks what
+   it needs, installs it and ends with `python3 core/needed.py optional-on <id>`.

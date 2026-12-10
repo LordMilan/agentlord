@@ -1,7 +1,7 @@
 """Teams chats (client workspace) in the dashboard (2026-12-07). Laptop only: reads run/teams-mediator.json written by
 bots/teams_mediator.py and the Teams thread through the msteams CLI. One card per Teams ask: TEAMS-<ask id>.
 Needs you = run/teams-needs.json (a worker's .need question). Replies: "Claude" = typed into the person's worker
-session on the executor (deploy/workspace/remote-agent.sh send, over ssh when remote), "Teams as <owner>" = msteams send_message into that chat."""
+session on the executor (deploy/workspace/worker-agent.sh send; remote-agent.sh over ssh when tasks run remotely), "Teams as <owner>" = msteams send_message into that chat."""
 import base64
 import shlex, html, json, os, re, subprocess, sys, time
 
@@ -31,7 +31,8 @@ def _local():
 
 def _script(name):
     """Path of a deploy/workspace script: installed in the remote dir on a remote executor, run from the repo locally."""
-    if _local():
+    if _local():  # tasks run on this computer: the neutral name of the same script (worker-agent.sh -> remote-agent.sh)
+        name = "worker-agent.sh" if name == "remote-agent.sh" else name
         return shlex.quote(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "workspace", name))
     return _remote()[1] + "/" + name
 
@@ -43,7 +44,7 @@ def _env():
 
 
 def _ctl(key=None):
-    """deploy/workspace/remote-agent.sh with the agent dir, the owner's name (used in the worker rules), the Claude
+    """deploy/workspace/worker-agent.sh (this computer) or remote-agent.sh (remote machine) with the agent dir, the owner's name (used in the worker rules), the Claude
     config dir and the person's permission mode (safety profile made stricter by their level; never bypass unless
     the owner chose it in Settings > Safety)."""
     import access
@@ -233,11 +234,13 @@ def thread(conv, since, until=None):
         return json.loads(r.stdout).get("messages") or []
     ms = _swr(_cache, key, 30, fetch)
     out, prev = [], []
+    import teams_id  # the owner by MRI / email (config/owner.json "teams"), display name last
+    _me = teams_id.owner()
     for m in sorted(ms, key=lambda m: int(m.get("id") or 0)):
         t = int(m.get("id") or 0) / 1000.0
         s = m.get("sender")
         who = s.get("displayName") if isinstance(s, dict) else (s or "")
-        me = bool(m.get("isFromMe")) or who == config.owner_name()
+        me = bool(m.get("isFromMe")) or teams_id.is_owner(s if isinstance(s, dict) else who, _me)
         txt = _strip(m.get("content") or m.get("text") or "")
         earlier = [(config.owner_name() if x["me"] else x["who"], x["text"]) for x in prev]
         reply, qt, qa = teams_quote.split(txt, earlier)

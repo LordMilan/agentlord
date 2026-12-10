@@ -265,8 +265,8 @@ def sync_workspace(timeout=60):
     """Push ONLY client-knowledge to the remote executor's Claude skills dir over ssh. -> (ok, msg)"""
     import subprocess, tarfile, io
     host = _remote_host()
-    if not host:
-        return False, "no remote machine configured (Settings > Connections > Remote machine)"
+    if not host:  # tasks run on this computer: nothing remote to push to, not an error
+        return sync_local()
     sk = org_skill("client")
     src = os.path.join(KROOT, sk)
     if not os.path.isdir(src):
@@ -283,6 +283,17 @@ def sync_workspace(timeout=60):
     if ok:
         open(STAMP + ".ws", "w").write(str(time.time()))
     return ok, (r.stdout + r.stderr).decode(errors="replace")[-200:]
+
+
+def sync_local():
+    """Tasks run on this computer (no remote machine): the knowledge skills are installed here by publish(); mark the
+    workspace copy fresh so nothing tries to push it anywhere. -> (ok, msg)"""
+    try:
+        publish()
+        open(STAMP + ".ws", "w").write(str(time.time()))
+        return True, "installed on this computer"
+    except Exception as e:
+        return False, repr(e)
 
 
 def workspace_stale():
