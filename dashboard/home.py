@@ -40,7 +40,7 @@ HTML = r"""
             </div>
             <div class="hx-radwait" id="hxRadWait">longest wait: --</div>
             <div class="hx-radlist" id="hxRadList"></div>
-            <dl class="hx-kv" id="hxKV" aria-label="Who is running what"></dl>
+            <div class="hx-kv" id="hxKV" aria-label="Who is running what"></div>
           </div>
           <div class="hx-gauges" id="hxGauges"></div>
         </div>
@@ -274,6 +274,14 @@ body.single .hx-legend .remote{display:none}
   border-radius:8px;font:11.5px/1.4 ui-monospace,monospace;width:100%;box-sizing:border-box}
 .hx-kv dt{color:var(--hx-d);text-transform:uppercase;letter-spacing:.05em;font-size:10.5px;white-space:nowrap;padding-top:1px}
 .hx-kv dd{margin:0;overflow-wrap:anywhere}.hx-kv dd b{color:var(--hx-a,#3df5a6)}
+.hx-kv{display:block}
+.hx-kts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.hx-kt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:6px 8px;border:1px solid var(--hx-line,rgba(0,255,170,.18));border-radius:6px;background:none;color:inherit;cursor:pointer;text-align:left;font:inherit}
+.hx-kt:hover{border-color:var(--hx-a,#3df5a6)}
+.hx-kt b{font-size:18px;line-height:1;color:var(--hx-d)}.hx-kt span{font-size:10px;white-space:nowrap;color:var(--hx-d);text-transform:uppercase;letter-spacing:.04em}
+.hx-kt.on b{color:var(--hx-a,#3df5a6)}.hx-kt.warn{border-color:#f5b83d}.hx-kt.warn b{color:#f5b83d}
+.hx-kl{margin-top:6px;font-size:11px;color:var(--hx-d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:759px){.hx-kts{grid-template-columns:repeat(2,1fr)}}
 .hx-radwait{font-size:12px;color:var(--hx-d);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .hx-radwait b{color:var(--hx-t)}.hx-radwait b.a{color:var(--hx-a)}.hx-radwait b.r{color:var(--hx-r)}
 .hx-gauges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
@@ -964,16 +972,17 @@ function hxKV(){
   const longest=run.filter(w=>w.t).sort((x,y)=>x.t-y.t)[0];  // oldest start among running orders
   const last=ws.filter(w=>w.t).sort((x,y)=>y.t-x.t)[0];
   const busiest=by(td,fn)[0];
-  const rows=[
-    ['running',run.length+(run.length?' · '+fmt(by(run,fn)):'')],
-    ['waiting on you',wait.length+(wait.length?' · '+fmt(by(wait,fn)):'')],
-    ['open sessions',live.length+(live.length?' · '+fmt(by(live,grp)):'')],
-    ['today',td.length+' asks'+(td.length?' · '+fmt(by(td,grp)):'')+' · '+done.length+' finished'],
-    ['busiest today',busiest?esc(busiest[0])+' <b>'+busiest[1]+'</b>':'<span class="hx-dim">nobody yet</span>'],
-    ['teams asks open',teams.length?teams.length+' · '+fmt(by(teams,fn)):'0'],
-    ['longest running',longest?esc(fn(longest))+' · '+esc(longest.name)+' · '+'since '+hxDurS(now-longest.t):'<span class="hx-dim">-</span>'],
-    ['last ask',last?esc(fn(last))+' · '+hxAgo(last.t)+' ago':'<span class="hx-dim">-</span>']];
-  el.innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('');
+  // 4 compact tiles (number big, who in the tooltip, click = the list) + one line
+  const tip=e=>e.length?e.map(([k,n])=>k+(n>1?' '+n:'')).join(', '):'';
+  const tile=(n,label,go,cls,t)=>'<button type="button" class="hx-kt'+(cls?' '+cls:'')+'" data-go="'+go+'" title="'+esc(t||'')+'"><b>'+n+'</b><span>'+label+'</span></button>';
+  const tiles=tile(run.length,'running','chats',run.length?'on':'',tip(by(run,fn)))+
+    tile(wait.length,'need you','needs',wait.length?'warn':'',tip(by(wait,fn)))+
+    tile(td.length,'today · '+done.length+' done','chats','',tip(by(td,grp)))+
+    tile(teams.length,'Teams open','chats','',tip(by(teams,fn)));
+  const line=[longest?'longest: '+esc(fn(longest))+' '+hxDurS(now-longest.t):'', last?'last ask: '+esc(fn(last))+' '+hxAgo(last.t)+' ago':'']
+    .filter(Boolean).join(' · ');
+  el.innerHTML='<div class="hx-kts">'+tiles+'</div>'+(line?'<div class="hx-kl">'+line+'</div>':'');
+  el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(typeof go==='function')go(b.dataset.go);});
 }
 function hxGauges(){
   const ord=(HX.act&&HX.act.workers||[]).filter(w=>w.kind==='order');
