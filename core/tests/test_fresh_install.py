@@ -244,6 +244,85 @@ class OwnerSessionResumesItsOwnChat(unittest.TestCase):
             shutil.rmtree(t, ignore_errors=True)
 
 
+class Fresh2Edges(Copy):
+    def _setup(self):
+        sys.path.insert(0, os.path.join(self.tmp, "scripts"))
+        sys.path.insert(0, os.path.join(self.tmp, "core"))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("setup_copy", os.path.join(self.tmp, "scripts", "setup.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_timezone_legacy_names(self):
+        m = self._setup()
+        self.assertEqual(m.tz_canonical("Asia/Calcutta", links={}), "Asia/Kolkata")  # fallback map
+        self.assertEqual(m.tz_canonical("Europe/Kiev", links={"Europe/Kiev": "Europe/Kyiv"}), "Europe/Kyiv")
+        self.assertEqual(m.tz_canonical("Europe/Berlin", links={}), "Europe/Berlin")
+        self.assertEqual(m.tz_canonical("Etc/UTC", links={}), "UTC")
+        self.assertEqual(self.run_("owner", "Alex", "--tz", "Asia/Calcutta").returncode, 0)
+        self.assertEqual(self.j("owner")["timezone"], "Asia/Kolkata")
+
+    def test_notes_space_is_reused(self):
+        m = self._setup()
+
+        class G:
+            posted = []
+
+            def api(self, method, path, body=None, params=None):
+                if method == "POST":
+                    self.posted.append(path)
+                    return {"name": "spaces/NEW"}
+                if path == "spaces":
+                    return {"spaces": [{"name": "spaces/TEAM", "displayName": "Claude notes"},
+                                       {"name": "spaces/MINE", "displayName": "Claude Notes"}]}
+                humans = 3 if path.startswith("spaces/TEAM") else 1
+                return {"memberships": [{"member": {"type": "HUMAN", "name": "users/%d" % i}} for i in range(humans)]}
+        g = G()
+        self.assertEqual(m._existing_notes_space(g, "Claude notes"), "spaces/MINE")
+        self.assertIsNone(m._existing_notes_space(g, "Other"))
+        self.assertEqual(g.posted, [])
+
+    def test_teams_install_is_idempotent(self):
+        m = self._setup()
+        home = tempfile.mkdtemp(prefix="ti-home-")
+        try:
+            b = os.path.join(home, "msteams")
+            with open(b, "w") as f:
+                f.write("#!/bin/sh\necho 0.0.1\n")
+            os.chmod(b, 0o755)
+            with mock.patch.object(m, "MSTEAMS_BIN", b), mock.patch.object(m, "_teams_signed_in", lambda: True), \
+                    mock.patch.object(m.shutil, "which", lambda *_: self.fail("npm must not run")):
+                self.assertEqual(m.cmd_teams_install(None), 0)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
+    def test_session_token_from_the_parent(self):
+        code = ("import sys; sys.path.insert(0, %r); sys.path.insert(0, %r); import importlib.util as u; "
+                "s = u.spec_from_file_location('s', %r); m = u.module_from_spec(s); s.loader.exec_module(m); "
+                "t = m.session_token(); print(t[0] if t else None, len(t[1]) if t else 0)"
+                % (os.path.join(self.tmp, "core"), os.path.join(self.tmp, "scripts"),
+                   os.path.join(self.tmp, "scripts", "setup.py")))
+        env = dict(self.env, CLAUDE_CODE_OAUTH_TOKEN="sk-test-" + "x" * 30)
+        r = subprocess.run(["bash", "-c", 'env -u CLAUDE_CODE_OAUTH_TOKEN "$0" -c "$1"; true', sys.executable, code],
+                           capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(r.stdout.split(), ["CLAUDE_CODE_OAUTH_TOKEN", "38"], r.stderr)
+
+    def test_config_dirs_once_per_real_folder(self):
+        sys.path.insert(0, os.path.join(ROOT, "core"))
+        import workdirs as wd
+        home = tempfile.mkdtemp(prefix="cd-home-")
+        try:
+            os.makedirs(os.path.join(home, ".claude", "projects"))
+            os.symlink(os.path.join(home, ".claude"), os.path.join(home, ".claude-link"))
+            with mock.patch.object(wd, "HOME", home), \
+                    mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(home, ".claude") + "/"}), \
+                    mock.patch.object(wd.config, "claude_dirs", lambda: [os.path.join(home, ".claude")]):
+                self.assertEqual(len(wd.config_dirs()), 1)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
+
 class PrivacyScope(unittest.TestCase):
     def test_ignored_files_do_not_count(self):
         t = tempfile.mkdtemp(prefix="privacy-scope-")

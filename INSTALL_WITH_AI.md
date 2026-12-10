@@ -85,13 +85,19 @@ which spends no tokens and also sees the macOS Keychain). Do not run extra comma
 `CLAUDE_CODE_OAUTH_TOKEN=...` (or `ANTHROPIC_API_KEY=...`) themselves, then `chmod 600 config/env.secret`. The
 bots, the dashboard and every worker load it from there (`core/config.py`, `scripts/claude-env.sh`), so nothing
 else is needed: no `tmux set-environment`, no launcher script. `claude auth status` says "not logged in" in that case
-and your own Bash tool never sees the variable; `python3 scripts/setup.py check` is the check that counts. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
+and your own Bash tool never sees the variable; `python3 scripts/setup.py check` is the check that counts. When the
+Claude session you run in already has a token in its environment (they started `claude` with
+`CLAUDE_CODE_OAUTH_TOKEN` set), `check` shows "Claude token of this session": ask whether to copy it, then run
+`python3 scripts/setup.py claude-token` (writes `config/env.secret`, mode 600, never prints it) instead of making them
+paste it. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
 notifications), systemd --user (Linux/WSL) for running as services. Install whatever is missing (ask once before sudo; user-level installs otherwise) and re-check.
 
 ### Round 1: about you
 
-1. Your name (shown on your own messages) and timezone (detect from the system, confirm).
-2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0).
+1. Your name (shown on your own messages) and timezone (detect from the system, confirm; `check` already prints the
+   current name, e.g. Asia/Kolkata for the legacy Asia/Calcutta).
+2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0). Offer each folder once:
+   `CLAUDE_CONFIG_DIR=~/.claude` and "the default ~/.claude" are the same folder, never two options.
 3. What should the dashboard be called? (default "AgentLord"; also the installed app name).
 
 Write them with `python3 scripts/setup.py owner "<name>" --tz <Area/City> --claude-dir <folder>` (always give the
@@ -174,7 +180,8 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    the answer comes back in the thread). Ask first: use an existing space that has only them in it
    (`python3 scripts/setup.py gchat-notes --space spaces/...`), or create one. Creating a space is a change in
    their Google account, so only after they say yes: `python3 scripts/setup.py gchat-notes --create "Claude notes"
-   --yes` (without `--yes` it only explains). Either way it also records their Chat user id.
+   --yes` (without `--yes` it only explains). If a space with that name and only them in it already exists (an
+   earlier setup), it is reused instead of making a second one. Either way it also records their Chat user id.
 4. Which spaces and which people's DMs should become tasks? `python3 scripts/setup.py gchat-spaces` lists them; let
    them pick (multiSelect). Teammates go into `config/people.json`. None is fine (notes space only).
 5. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
@@ -182,8 +189,17 @@ They can undo it any time with the Enable button on the card (Settings > Connect
 
 ### Round 3b: Teams (Microsoft Teams)
 
-1. Install msteams-mcp (Node) in `~/.local/share/agentlord/msteams` after asking; sign in with `msteams login`
-   (a browser opens; they approve with Authenticator; the number also shows in the dashboard's "Waiting for you").
+1. Install the Teams CLI after asking (one question: user-level, no sudo): `python3 scripts/setup.py teams-install`.
+   It installs the npm package **msteams-mcp** into `~/.local/share/agentlord/msteams`, links `~/.local/bin/msteams`,
+   prints the version and whether Teams is already signed in. Do not search npm or install it by hand.
+   **Only if it says "not signed in"**: ask them to run `! msteams login` in this chat (a browser opens; they approve
+   with Authenticator; the number also shows in the dashboard's "Waiting for you"). Already signed in (an earlier
+   setup, or another install on this computer): skip the login.
+   **Another AgentLord install on this computer already keeps this Teams login alive?** Two login keepers refreshing
+   one session log each other out. Use the same login (nothing to copy: msteams keeps it in `~/.teams-mcp-server`,
+   shared by both installs) and switch this install's keeper off: `python3 core/needed.py off teams-keeper` before
+   starting. `scripts/agentlord.sh` then never starts it and the dashboard shows it grey "Not needed"; the other
+   install's keeper keeps the session fresh for both.
 2. **Their own Teams identity**: `python3 scripts/setup.py teams-me` (reads `msteams me`: MRI `8:orgid:...`, email and
    full display name, saved to `config/owner.json` `"teams"`). This is how the bots recognise the owner's own messages.
    Never rely on the name typed in Round 1: Teams may show "Alex Morgan" where they typed "alex".
@@ -284,7 +300,9 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 1. Start everything: the services, or `scripts/agentlord.sh start` (dashboard + bots; another port:
    `scripts/agentlord.sh start --port 8975`, remembered for later starts), and open http://localhost:8899 (or that
    port). On one computer without a phone nothing else is needed: there is no lease to set up
-   (`bot-host init` is only for the phone module).
+   (`bot-host init` is only for the phone module). Then `python3 scripts/setup.py warm` starts their own Claude
+   session now, so the first `cc ...` in the notes space / notes chat is answered in seconds instead of waiting for
+   Claude to boot.
 2. Check `/api/status` and Settings > Connections: every chosen connector shows Connected; Remote machine "Test
    connection" passes.
 3. Send one test ask through each connector and show the worker appearing under Chats: from a teammate ("hello"),

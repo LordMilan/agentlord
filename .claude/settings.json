@@ -14,6 +14,8 @@
       "Bash(msteams status:*)",
       "Bash(msteams --help)",
       "Bash(msteams login:*)",
+      "Bash(msteams me:*)",
+      "Bash(msteams --version)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

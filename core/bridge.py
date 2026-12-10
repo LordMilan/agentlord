@@ -225,7 +225,8 @@ def owner_cwd(cwd):
 def _own_session(sid_file, cwd, cdir):
     """The id this owner session ran under last time, when its transcript still exists (else None: start fresh)."""
     try:
-        sid = open(sid_file).read().strip()
+        with open(sid_file) as f:
+            sid = f.read().strip()
     except OSError:
         return None
     if not re.fullmatch(r"[0-9a-f-]{36}", sid):

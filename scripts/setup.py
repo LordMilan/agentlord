@@ -132,14 +132,12 @@ def cmd_check(a):
                                      if os.path.exists(os.path.expanduser("~/.local/bin/msteams")) else None)
     row("msteams (Teams)", bool(ms), ms or "not installed", False)
     if ms:
-        rc, out = _run([ms, "status", "--json"], 60)
-        try:
-            j = json.loads(out)
-            signed = bool(j.get("success") and ((j.get("messaging") or {}).get("available")
-                                                or (j.get("session") or {}).get("exists")))
-        except ValueError:
-            signed = False
-        row("Teams sign-in", signed, "signed in" if signed else "not signed in (msteams login)", False)
+        signed = _teams_signed_in()
+        row("Teams sign-in", signed, "signed in (no msteams login needed)" if signed else
+            "not signed in (msteams login)", False)
+    else:
+        row("msteams install", False, "python3 scripts/setup.py teams-install (npm package %s, no sudo)" % MSTEAMS_PKG,
+            False)
     port = int(os.environ.get("DASH_PORT") or 8899)
     s = socket.socket()
     busy = s.connect_ex(("127.0.0.1", port)) == 0
@@ -165,8 +163,14 @@ def cmd_check(a):
     if (con.get("gchat") or {}).get("enabled"):
         uid = ((_read(os.path.join(CONF, "people.json"), {}) or {}).get("owner") or {}).get("user")
         row("Google Chat: your user id", bool(uid), uid or "not saved (run: setup.py gchat-notes ...)", False)
+    if not any(os.environ.get(k) for k in claude_login.TOKEN_KEYS) and session_token():
+        row("Claude token of this session", False, "the Claude session you are talking to has a token in its "
+            "environment, but bots and workers do not see it: `python3 scripts/setup.py claude-token` copies it into "
+            "config/env.secret (mode 600, never printed)")
     cc = os.environ.get("CLAUDE_CONFIG_DIR") or ""
-    row("Claude folder of this session", True, cc or "~/.claude (Claude's default; CLAUDE_CONFIG_DIR not set)")
+    same = cc and os.path.realpath(os.path.expanduser(cc)) == os.path.realpath(os.path.expanduser("~/.claude"))
+    row("Claude folder of this session", True, (cc + " (= ~/.claude, Claude's default: ONE folder, offer it once)")
+        if same else cc or "~/.claude (Claude's default; CLAUDE_CONFIG_DIR not set)")
     row("timezone (detected)", True, _tz())
     row("OS", True, "%s %s" % (platform.system(), platform.release()))
     w = max(len(r[1]) for r in rows)
@@ -175,19 +179,98 @@ def cmd_check(a):
     return 1 if any(r[0] == "MISS" for r in rows) else 0
 
 
+def session_token():
+    """(key, value) of a Claude token in the environment of the Claude Code process that runs this script (it keeps
+    CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY away from its Bash tool, so os.environ never has it). Linux only
+    (/proc of this user's own ancestors); None when there is none."""
+    import claude_login
+    pid = os.getppid()
+    for _ in range(8):
+        if pid <= 1:
+            break
+        try:
+            env = open("/proc/%d/environ" % pid, "rb").read().split(b"\0")
+            ppid = int(open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+        for k in claude_login.TOKEN_KEYS:
+            for e in env:
+                if e.startswith(k.encode() + b"=") and len(e) > len(k) + 10:
+                    return k, e.split(b"=", 1)[1].decode()
+        pid = ppid
+    return None
+
+
+def cmd_claude_token(a):
+    """Copy the token of the Claude session running this setup into config/env.secret (only after the person agreed)."""
+    t = session_token()
+    if not t:
+        print("no Claude token in this session's environment: log in with `claude` + /login, or paste a "
+              "`claude setup-token` token into config/env.secret yourself")
+        return 1
+    k, v = t
+    sec = os.path.join(CONF, "env.secret")
+    lines = [ln for ln in (open(sec).read().splitlines() if os.path.exists(sec) else [])
+             if not ln.startswith(k + "=")]
+    fd = os.open(sec + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(lines + [k + "=" + v]) + "\n")
+    os.replace(sec + ".tmp", sec)
+    os.chmod(sec, 0o600)
+    print("%s copied into config/env.secret (mode 600); bots and workers load it from there" % k)
+
+
 # ------------------------------------------------------------------------------------------------ config files
+# legacy tz names that systems still report -> the current canonical name. Read from tzdata's own link table
+# (/usr/share/zoneinfo/tzdata.zi, lines "L <target> <old name>"); this small map is the fallback without it.
+TZ_ALIASES = {
+    "Asia/Calcutta": "Asia/Kolkata", "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Rangoon": "Asia/Yangon",
+    "Europe/Kiev": "Europe/Kyiv", "US/Eastern": "America/New_York", "US/Central": "America/Chicago",
+    "US/Mountain": "America/Denver", "US/Pacific": "America/Los_Angeles", "Etc/UTC": "UTC", "Etc/GMT": "UTC",
+}
+
+
+def _tz_links(path="/usr/share/zoneinfo/tzdata.zi"):
+    links = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                if ln.startswith("L "):
+                    parts = ln.split()
+                    if len(parts) == 3:
+                        links[parts[2]] = parts[1]
+    except OSError:
+        pass
+    return links
+
+
+def tz_canonical(name, links=None):
+    """A legacy zone name (one tzdata keeps only as a link) -> its current name; others unchanged."""
+    n = (name or "").strip()
+    if not n:
+        return "UTC"
+    links = _tz_links() if links is None else links
+    for _ in range(3):  # links can chain
+        t = links.get(n) or TZ_ALIASES.get(n)
+        if not t or t == n or t.startswith("Etc/") and n not in ("Etc/UTC", "Etc/GMT"):
+            break
+        n = t
+    return "UTC" if n in ("Etc/UTC", "Etc/GMT") else n
+
+
 def _tz():
     try:
-        return open("/etc/timezone").read().strip()
+        n = open("/etc/timezone").read().strip()
     except OSError:
         p = os.path.realpath("/etc/localtime")
-        return p.split("zoneinfo/", 1)[1] if "zoneinfo/" in p else "UTC"
+        n = p.split("zoneinfo/", 1)[1] if "zoneinfo/" in p else "UTC"
+    return tz_canonical(n)
 
 
 def cmd_owner(a):
     d = _user("owner")
     d["name"] = a.name
-    d["timezone"] = a.tz or (d.get("timezone") if d.get("timezone") not in (None, "", "UTC") else _tz())
+    d["timezone"] = tz_canonical(a.tz or (d.get("timezone") if d.get("timezone") not in (None, "", "UTC") else _tz()))
     if a.claude_dir:
         d["claude_config_dirs"] = [os.path.expanduser(x) for x in a.claude_dir]
     _write("owner", d)
@@ -289,6 +372,27 @@ def _humans(g, space):
             if (m.get("member") or {}).get("type") == "HUMAN"]
 
 
+def _existing_notes_space(g, name):
+    """A space named `name` that has only one human in it (an earlier setup's notes space), else None: running the
+    setup twice must not leave two "Claude notes" spaces."""
+    tok = None
+    while True:
+        params = {"pageSize": 200, "filter": 'spaceType = "SPACE"'}
+        if tok:
+            params["pageToken"] = tok
+        r = g.api("GET", "spaces", params=params)
+        for s in r.get("spaces") or []:
+            if (s.get("displayName") or "").strip().lower() == name.strip().lower():
+                try:
+                    if len(_humans(g, s["name"])) == 1:
+                        return s["name"]
+                except Exception:
+                    pass
+        tok = r.get("nextPageToken")
+        if not tok:
+            return None
+
+
 def cmd_gchat_notes(a):
     g = _gchat()
     if a.create and not a.yes:
@@ -296,9 +400,13 @@ def cmd_gchat_notes(a):
               "yes, run again with --yes (or pick an existing one-person space with --space spaces/...)." % a.create)
         return 3
     if a.create:
-        s = g.api("POST", "spaces:setup", {"space": {"spaceType": "SPACE", "displayName": a.create}})
-        space = s["name"]
-        print("created", space, repr(a.create))
+        space = _existing_notes_space(g, a.create)
+        if space:
+            print("reusing", space, repr(a.create), "(a space with that name and only you in it already exists)")
+        else:
+            s = g.api("POST", "spaces:setup", {"space": {"spaceType": "SPACE", "displayName": a.create}})
+            space = s["name"]
+            print("created", space, repr(a.create))
     elif a.space:
         space = a.space
     else:
@@ -338,6 +446,66 @@ def cmd_teams_chats(a):
         return 0
     print("could not list chats (try: msteams login)")
     return 1
+
+
+MSTEAMS_PKG = "msteams-mcp"
+MSTEAMS_DIR = os.path.expanduser("~/.local/share/agentlord/msteams")
+MSTEAMS_BIN = os.path.expanduser("~/.local/bin/msteams")
+
+
+def cmd_teams_install(a):
+    """Install the Teams CLI (npm package msteams-mcp, user level, no sudo) into ~/.local/share/agentlord/msteams and
+    link it as ~/.local/bin/msteams. Idempotent: an existing ~/.local/bin/msteams is kept. Then reports the sign-in."""
+    if os.path.exists(MSTEAMS_BIN) or os.path.islink(MSTEAMS_BIN):
+        print("msteams already installed:", MSTEAMS_BIN)
+    else:
+        npm = shutil.which("npm")
+        if not npm:
+            print("npm not found: install Node 20+ first (nvm, or the system package), then run this again")
+            return 1
+        os.makedirs(MSTEAMS_DIR, exist_ok=True)
+        rc, out = _run([npm, "install", "--prefix", MSTEAMS_DIR, "--no-fund", "--no-audit", MSTEAMS_PKG], 600)
+        exe = os.path.join(MSTEAMS_DIR, "node_modules", ".bin", "msteams")
+        if rc or not os.path.exists(exe):
+            print("npm install %s failed:\n%s" % (MSTEAMS_PKG, out[-1500:]))
+            return 1
+        os.makedirs(os.path.dirname(MSTEAMS_BIN), exist_ok=True)
+        os.symlink(exe, MSTEAMS_BIN)
+        print("installed %s -> %s" % (MSTEAMS_PKG, MSTEAMS_BIN))
+    rc, out = _run([MSTEAMS_BIN, "--version"], 60)
+    print("version:", (out.splitlines() or ["?"])[0][:80])
+    signed = _teams_signed_in()
+    print("Teams sign-in:", "signed in (no msteams login needed)" if signed else
+          "not signed in: ask the person to run `! msteams login` in this chat and approve it")
+    return 0
+
+
+def _teams_signed_in():
+    rc, out = _run([MSTEAMS_BIN if os.path.exists(MSTEAMS_BIN) else "msteams", "status", "--json"], 60)
+    try:
+        j = json.loads(out)
+    except ValueError:
+        return False
+    return bool(j.get("success") and ((j.get("messaging") or {}).get("available")
+                                      or (j.get("session") or {}).get("exists")))
+
+
+def cmd_warm(a):
+    """Start the owner's own Claude session (MAIN) now, so the first `cc ...` from the notes space / Teams notes chat /
+    Telegram is answered at once instead of waiting for Claude to boot."""
+    sys.path.insert(0, os.path.join(ROOT, "core"))
+    import bridge
+    alias = bridge.DEFAULT_ALIAS
+    name = bridge.SESSIONS[alias][0]
+    if name in bridge.live_sessions():
+        print(name, "already running")
+        return 0
+    err = bridge.start_session(bridge.load(bridge.STATE, {}), alias)
+    if err:
+        print("could not start", name + ":", err)
+        return 1
+    print(name, "started in", bridge.owner_cwd(bridge.SESSIONS[alias][2]), "(tmux session; first answers come fast now)")
+    return 0
 
 
 def _teams_id():
@@ -443,8 +611,8 @@ def cmd_claude_dirs(a):
     for d in w.config_dirs():
         ok, how = w.logged_in(d, fresh=True)
         hist = ["%s: %d" % (_home(f), w.info(f, d)["sessions"]) for f in folders]
-        cur = " (this session)" if os.path.normpath(os.environ.get("CLAUDE_CONFIG_DIR") or
-                                                    os.path.expanduser("~/.claude")) == d else ""
+        cur = " (this session)" if os.path.realpath(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or
+                                                                       "~/.claude")) == os.path.realpath(d) else ""
         print("%-34s %-14s %s%s" % (_home(d) + cur, "logged in" if ok else "NOT logged in",
                                     ("past sessions " + ", ".join(hist)) if hist else how, ""))
 
@@ -569,6 +737,9 @@ def main():
     x.add_argument("--create")
     x.add_argument("--yes", action="store_true", help="the person agreed to create the space")
     x.add_argument("--space")
+    sp.add_parser("teams-install")
+    sp.add_parser("warm")
+    sp.add_parser("claude-token")
     sp.add_parser("teams-chats")
     sp.add_parser("teams-me")
     x = sp.add_parser("teams-person")

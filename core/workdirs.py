@@ -98,13 +98,15 @@ def info(cwd, config_dir=None):
 
 def config_dirs():
     """Candidate Claude config folders: CLAUDE_CONFIG_DIR, ~/.claude, ~/.claude-*, plus the ones in owner.json."""
-    out = []
+    out, seen = [], set()
     for d in ([os.environ.get("CLAUDE_CONFIG_DIR")] + [os.path.join(HOME, ".claude")]
               + sorted(glob.glob(os.path.join(HOME, ".claude-*"))) + list(config.claude_dirs())):
         d = _x(d)
-        if d and os.path.isdir(d) and d not in out and any(
+        real = os.path.realpath(d) if d else ""  # one folder reached two ways (~/.claude, a symlink) counts once
+        if d and os.path.isdir(d) and real not in seen and any(
                 os.path.exists(os.path.join(d, n)) for n in ("projects", ".credentials.json", ".claude.json",
                                                              "settings.json")):
+            seen.add(real)
             out.append(d)
     return out
 

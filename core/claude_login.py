@@ -104,6 +104,9 @@ def _files(d):
     return False, "no Claude login found in %s" % d
 
 
+TOKEN_KEYS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
+
+
 def check(d=None, fresh=False):
     """(ok, how) for config dir `d` (default: the first configured dir)."""
     if d is None:
@@ -113,7 +116,7 @@ def check(d=None, fresh=False):
     hit = _cache.get(d)
     if hit and not fresh and time.time() - hit[0] < (OK_TTL if hit[1] else BAD_TTL):
         return hit[1], hit[2]
-    if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"):
+    if any(os.environ.get(k) for k in TOKEN_KEYS):
         res = (True, "token in the environment")
     elif not os.path.isdir(d) and not is_default(d):
         res = (False, "the folder %s does not exist" % d)
