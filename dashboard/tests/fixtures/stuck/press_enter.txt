@@ -1,0 +1,5 @@
+● Update installed: 2.1.342
+
+  Restart Claude Code to use the new version.
+
+  Press Enter to continue…

@@ -157,6 +157,35 @@ button.mic-btn.on{color:#fff;background:#d33!important;animation:micp 1.2s infin
 .chp-jump{position:absolute;right:18px;bottom:150px;z-index:3;border:0;border-radius:99px;padding:8px 14px;font-weight:700;font-size:13px;
   background:var(--accent);color:#fff;box-shadow:var(--shadow);cursor:pointer;min-height:36px}
 .chp-dlg{padding:10px 12px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));border-top:1px solid var(--border)}
+/* 2026-12-10 login bar (Teams keeper): live step */
+.lgb{padding:12px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lgb .btn .spin{margin-right:6px}
+.lgb-st{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.lgb-st.signed_in{color:#16a34a}.lgb-st.failed{color:#dc2626}
+.lgb-num{font:800 18px/1 var(--mono,monospace);padding:4px 8px;border-radius:6px;background:var(--accent);color:#fff}
+.lgb-ok{font-size:18px}.lgb-bad{font:800 13px/18px var(--mono,monospace);width:18px;text-align:center;border-radius:50%;background:#dc2626;color:#fff}
+/* 2026-12-10 stuck-screen card: Claude waits on an interactive screen in its terminal */
+.stk{display:flex;flex-direction:column;gap:7px;max-height:46vh;overflow:auto}
+.stk-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;line-height:1.35}
+.stk-h b{font-weight:700}
+.stk-dot{width:9px;height:9px;border-radius:50%;background:var(--warn,#f59e0b);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn,#f59e0b) 30%,transparent);flex:none;animation:stkp 1.8s ease-in-out infinite}
+@keyframes stkp{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--warn,#f59e0b) 8%,transparent)}}
+@media (prefers-reduced-motion:reduce){.stk-dot{animation:none}}
+.stk-k{font:600 10.5px/1 var(--mono,monospace);text-transform:uppercase;letter-spacing:.04em;padding:3px 6px;border-radius:5px;border:1px solid var(--border);color:var(--muted)}
+.stk-k.login{color:#b91c1c;border-color:#ef4444}
+.stk-t{margin:0;font:12px/1.45 var(--mono,monospace);white-space:pre-wrap;word-break:break-word;max-height:9.5em;overflow:auto;padding:6px 8px;border-radius:6px;background:color-mix(in srgb,var(--text) 5%,transparent)}
+.stk-how{font-size:12.5px;line-height:1.45;padding:7px 9px;border-radius:6px;border-left:3px solid #ef4444;background:color-mix(in srgb,#ef4444 8%,transparent)}
+.stk-o{display:flex;flex-wrap:wrap;gap:6px}
+.stk-o .btn{display:inline-flex;align-items:center;gap:7px;max-width:100%;text-align:left;white-space:normal}
+.stk-o .btn .kh{font:600 10.5px/1 var(--mono,monospace);opacity:.7;padding:2px 5px;border-radius:4px;background:color-mix(in srgb,var(--text) 9%,transparent);flex:none}
+.stk-o .btn.on{outline:2px solid var(--accent)}
+.stk-f{display:flex;gap:6px}
+.stk-f input{flex:1;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+.stk-st{font-size:12px;color:var(--muted);min-height:0}
+.stk-st:empty{display:none}
+.stk-st.ok{color:#16a34a}.stk-st.bad{color:#dc2626}
+.spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
 .iv{outline:none}
 .iv-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
 .iv-tab{font:inherit;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer}
@@ -540,8 +569,8 @@ function chMarkSeen(){
 const WORD={'needs you':'Waiting for you',working:'Working',starting:'Starting',idle:'Ready',done:'Done',ended:'Stopped',stopped:'Stopped'};
 function tgt(){
   if(CH.mode==='person'){const x=CH.srcs[CH.ri]||CH.srcs[0]||{};
-    return {name:x.name,host:x.host||'',order:x.order||{},live:!!x.live,dialog:x.dialog,ask:x.ask,resumable:x.resumable,busy:x.busy,status:x.status,stop:x.stop||''};}
-  return {name:CH.name,host:CH.host,order:CH.order||{},live:CH.live,dialog:CH.dialog,ask:CH.ask,resumable:CH.resumable,busy:CH.busy,status:(CH.order||{}).status,stop:CH.stop||''};
+    return {name:x.name,host:x.host||'',order:x.order||{},live:!!x.live,dialog:x.dialog,stuck:x.stuck,ask:x.ask,resumable:x.resumable,busy:x.busy,status:x.status,stop:x.stop||''};}
+  return {name:CH.name,host:CH.host,order:CH.order||{},live:CH.live,dialog:CH.dialog,stuck:CH.stuck,ask:CH.ask,resumable:CH.resumable,busy:CH.busy,status:(CH.order||{}).status,stop:CH.stop||''};
 }
 /* 2026-12-07 names2: a task the owner named shows as "<owner> (Name)" ("Alex (Name)" for a teammate's): label = the
    server's orders/<ORDER>-name.txt (card field "label"); CH.label = the open chat's, fresh from /api/chat. */
@@ -631,11 +660,12 @@ function chHeader(){
   $('chpWork').hidden=!t.busy; $('chpWorkT').textContent='Claude is working...';
   const d=t.dialog;
   if(t.live&&t.ask&&(t.ask.questions||[]).length&&!IV_DONE.has(t.ask.id)){ivInit(t.ask);ivRender();}
+  else if(stuckOf(t)){IV=null;const sk=stuckOf(t);stuckRender(sk.s,sk.t);}
   else if(t.live&&d&&(d.options||[]).length){IV=null;$('chpDlg').hidden=false;
     $('chpDlg').innerHTML='<div class="q">'+esc(d.question)+'</div><div class="o">'+d.options.map(k=>'<button class="btn sm" data-k="'+esc(k)+'">'+esc(k)+'</button>').join('')+
       '<button class="btn sm ghost" data-k="Escape">Cancel</button><span class="small" style="margin-left:8px">or press the number key</span></div>';
     $('chpDlg').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>chKey(b.dataset.k));}
-  else{$('chpDlg').hidden=true;IV=null;}
+  else{$('chpDlg').hidden=true;IV=null;STK=null;}
   chComposer();
 }
 function chTabs(){
@@ -697,16 +727,38 @@ function chatPeer(o){o=o||{};const w=(o.where||'');
 function afterId(items){const r=(items||[]).filter(x=>!/^(tmp|q\d)/.test(x.id));return r.length?r[Math.max(0,r.length-4)].id:'';}
 // 2026-12-08: a login item gets one big button instead of a composer
 function chLoginBar(d){
+  // 2026-12-10 ("clicked it and nothing happened"): the button turns into a spinner, then the bar shows the live
+  // keeper step from run/teams-login.json (login_state, polled with the chat): Starting / page open / Approve NN /
+  // Signed in ✓ / Didn't stick (+ Try again).
   let bar=$('chpAct');
-  if(!d.login_action){if(bar)bar.remove();return;}
-  if(!bar){bar=document.createElement('div');bar.id='chpAct';
-    bar.style.cssText='padding:12px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  const ls=d.login_state||null, a=d.login_action;
+  if(!a&&!(ls&&ls.phase&&ls.phase!=='old')){if(bar)bar.remove();LB=null;return;}
+  if(!bar){bar=document.createElement('div');bar.id='chpAct';bar.className='lgb';
     const f=document.querySelector('#chp .chp-f'); f.parentNode.insertBefore(bar,f);}
-  const a=d.login_action, h=CH.host||d.host||'';
-  bar.innerHTML='<button class="btn primary" id="chpActGo">'+esc(a.label)+'</button><span class="small">'+esc(a.hint||'')+'</span>';
-  $('chpActGo').onclick=async()=>{const r=await post({action:'session_send',name:CH.name,host:h,text:'OK'});
-    bar.querySelector('.small').textContent=(r&&r.msg)||(r&&r.ok?'started':'failed'); setTimeout(()=>chPoll(true),3000);};
+  const h=CH.host||d.host||'', ph=(ls&&ls.phase)||'waiting';
+  if(LB&&LB.name!==CH.name)LB=null;
+  // after a click: keep the spinner until the keeper reacts (phase leaves "waiting"/"failed") or 60 s pass
+  if(LB&&LB.pending&&(ph!=='waiting'&&ph!=='failed'||Date.now()-LB.at>60000)){
+    if(ph==='waiting'||ph==='failed')LB.note='The keeper did not react in 60 s: is the Teams keeper (bot-teams) running?';
+    LB.pending=false;}
+  const pend=LB&&LB.pending;
+  const icon={starting:'<span class="spin"></span>',page:'<span class="spin"></span>',checking:'<span class="spin"></span>',
+    approve:'<span class="lgb-num">'+esc((ls&&ls.number)||'')+'</span>',failed:'<span class="lgb-bad">!</span>'}[ph]||'';
+  let html='';
+  if(pend)html+='<button class="btn primary" disabled><span class="spin"></span> Starting sign-in…</button>';
+  else if(a&&ph!=='signed_in')html+='<button class="btn primary" id="chpActGo">'+esc(ph==='failed'?'Try again':a.label)+'</button>';
+  if(ls&&ls.label&&!(pend&&ph==='waiting'))html+='<span class="lgb-st '+esc(ph)+'">'+icon+esc(ls.label)+'</span>';
+  else if(!pend&&a&&a.hint)html+='<span class="small">'+esc(a.hint)+'</span>';
+  if(LB&&LB.note)html+='<span class="small lgb-note">'+esc(LB.note)+'</span>';
+  bar.innerHTML=html;
+  const go=$('chpActGo'); if(go)go.onclick=async()=>{
+    LB={name:CH.name,pending:true,at:Date.now(),note:''}; chLoginBar(d);
+    let r=null; try{r=await post({action:'session_send',name:CH.name,host:h,text:'OK'});}catch(e){r={ok:false,msg:''+e};}
+    if(!(r&&r.ok)){LB={name:CH.name,pending:false,note:(r&&r.msg)||'failed'};chLoginBar(d);}
+    [1500,4000,8000].forEach(t=>setTimeout(()=>chPoll(true),t));};
+  if((pend||['starting','page','checking','approve'].includes(ph))&&!LB_T)LB_T=setTimeout(()=>{LB_T=null;if(/^LOGIN-/.test(CH.name||''))chPoll(true);},3000);
 }
+let LB=null, LB_T=null;
 // 2026-12-08: delete one of my messages. Chat posts are deleted in Google Chat; a message already typed into
 // Claude is hidden here and Claude is told to ignore it.
 const DELMAP={};
@@ -786,17 +838,17 @@ async function chPoll(full){
     $('chp').classList.toggle('alarm',!!d.alarm);
     chLoginBar(d);
     if(d.error){if(!CH.items.length)$('chpBody').innerHTML='<div class="chp-empty">'+esc(d.error)+'</div>';return;}
-    const before=CH.items.length+'|'+(CH.items.length?CH.items[CH.items.length-1].id:'')+'|'+CH.busy+'|'+JSON.stringify(CH.dialog)+'|'+((CH.ask||{}).id||'');
+    const before=CH.items.length+'|'+(CH.items.length?CH.items[CH.items.length-1].id:'')+'|'+CH.busy+'|'+JSON.stringify(CH.dialog)+'|'+((CH.ask||{}).id||'')+'|'+((CH.stuck||{}).sig||'');
     // 2026-12-07 lostmsgs: a reset keeps the bubbles just sent (not in the transcript yet); queued (q*) rows go once the server drops them
     if(d.reset)CH.items=d.items.concat(CH.items.filter(x=>/^tmp/.test(x.id))); else{const ix={};CH.items.forEach((x,i)=>ix[x.id]=i);d.items.forEach(x=>{if(x.id in ix)CH.items[ix[x.id]]=x;else CH.items.push(x);});}
     if(d.queued)CH.items=CH.items.filter(x=>!/^q\d/.test(x.id)||d.queued.includes(x.id));
     const real=CH.items.filter(x=>x.party==='owner'&&!/^tmp/.test(x.id));
     CH.items=CH.items.filter(x=>!(/^tmp/.test(x.id)&&real.some(r=>msgNorm(r.text)===msgNorm(x.text)&&Math.abs((r.t||0)-(x.t||0))<=120)));
-    CH.more=d.reset?d.more:CH.more; CH.live=d.live; CH.busy=d.busy; CH.dialog=d.dialog; CH.ask=d.ask; CH.screen=d.screen;
+    CH.more=d.reset?d.more:CH.more; CH.live=d.live; CH.busy=d.busy; CH.dialog=d.dialog; CH.stuck=d.stuck||null; CH.ask=d.ask; CH.screen=d.screen;
     CH.resumable=!!d.resumable; CH.hint=d.hint||''; CH.stop=d.stop||''; if(d.resumed)CH.resumed=d.resumed; if(d.live)CH.starting=false;
     const hadOrder=!!CH.order; if(d.order)CH.order=d.order; if(typeof d.label==='string')CH.label=d.label;
     chHeader();
-    const now=CH.items.length+'|'+(CH.items.length?CH.items[CH.items.length-1].id:'')+'|'+CH.busy+'|'+JSON.stringify(CH.dialog)+'|'+((CH.ask||{}).id||'');
+    const now=CH.items.length+'|'+(CH.items.length?CH.items[CH.items.length-1].id:'')+'|'+CH.busy+'|'+JSON.stringify(CH.dialog)+'|'+((CH.ask||{}).id||'')+'|'+((CH.stuck||{}).sig||'');
     if(full||now!==before||d.items.length)chRender();
   }catch(e){if(!CH.items.length)$('chpBody').innerHTML='<div class="chp-empty">'+esc(''+e)+'</div>';}
   finally{CH.loading=false;}
@@ -879,6 +931,65 @@ document.addEventListener('keydown',ev=>{
   const b=$('chpDlg').querySelector('[data-k="'+ev.key+'"]'); if(!b)return;
   ev.preventDefault(); ev.stopPropagation(); b.classList.add('on'); b.click();
 },true);
+/* 2026-12-10 stuck screens: ANY interactive screen a worker waits on (permission, trust, login, usage /
+   context limit, pickers, plan approval, Press Enter, y/n ...) shows here as one card with a button per option. The
+   server (dashboard/stuck.py) reads the pane; a click sends {stuck:{label}} and the server presses the keys it reads
+   from a FRESH capture, so a stale card can only fail, never press into a different screen. The card goes once the
+   pane changes (next chat poll). Login: no credentials here, the card explains the /login flow. */
+let STK=null;  // {sig, name, pending: label|'_text', at}
+const STK_KIND={permission:'permission',trust:'trust folder',bypass:'bypass mode',api_key:'API key',login:'login',usage:'usage limit',
+  context:'context full',compact:'compacted',question:'question',plan:'plan approval',resume:'resume',model:'model',enter:'press Enter',yesno:'yes / no',menu:'menu'};
+const STK_PH={question:'Type your own answer',plan:'Tell Claude what to change',permission:'No, and tell Claude what to do instead',
+  usage:'Message Claude',context:'Message Claude',compact:'Message Claude'};
+function stuckOf(t){
+  if(CH.mode==='person'){const xs=(CH.srcs||[]).filter(x=>x.live&&x.stuck);const x=xs.find(y=>y.name===t.name)||xs[0];
+    return x?{s:x.stuck,t:{name:x.name,host:x.host||''}}:null;}
+  return t.live&&t.stuck?{s:t.stuck,t:{name:t.name,host:t.host}}:null;
+}
+function stkKeyHint(o){
+  if(o.text)return o.text;
+  const k=String(o.key||'');if(k==='Escape')return 'Esc';if(/^[1-9yn]$/.test(k))return k;if(k==='Enter')return '\u23CE';
+  return k.split(' ').map(x=>({Down:'\u2193',Up:'\u2191',Enter:'\u23CE',Space:'\u2423',Left:'\u2190',Right:'\u2192'}[x]||x)).join('');
+}
+function stuckRender(s,T){
+  const el=$('chpDlg'), same=STK&&STK.sig===s.sig&&STK.name===T.name;
+  if(same&&el.contains(document.activeElement)&&document.activeElement.id==='stkIn')return;  // typing: never redraw under the cursor
+  if(!same)STK={sig:s.sig,name:T.name,pending:null,at:0};
+  const pend=STK.pending&&Date.now()-STK.at<9000;
+  let h='<div class="stk" data-kind="'+esc(s.kind)+'"><div class="stk-h"><span class="stk-dot" aria-hidden="true"></span><span>Claude is waiting: <b>'+esc(s.title)+'</b></span>'+
+    '<span class="stk-k'+(s.kind==='login'?' login':'')+'">'+esc(STK_KIND[s.kind]||s.kind)+'</span>'+(CH.mode==='person'?'<span class="stk-k">'+esc(T.name)+'</span>':'')+'</div>';
+  if(s.text)h+='<pre class="stk-t">'+esc(s.text)+'</pre>';
+  if(s.login)h+='<div class="stk-how">'+esc(s.login.how)+'</div>';
+  // the highlighted button: the way forward for errors/limits, a "Yes" on permission/plan/trust, none for neutral menus
+  const first=['login','usage','context','compact','enter'].includes(s.kind)?0:(s.options||[]).findIndex(o=>/^Yes\b/.test(o.label));
+  h+='<div class="stk-o" role="group" aria-label="Answers">'+(s.options||[]).map((o,i)=>{const k=String(o.key||''), dig=/^[1-9]$/.test(k)?' data-k="'+k+'"':'';
+    const cls=o.key==='Escape'?' ghost':i===first?' primary':'', busy=pend&&STK.pending===o.label;
+    return '<button type="button" class="btn sm'+cls+(o.on?' on':'')+'" data-si="'+i+'"'+dig+' title="'+esc((o.desc||'')+(o.desc?' · ':'')+'sends '+stkKeyHint(o))+'"'+(pend?' disabled':'')+'>'+
+      (busy?'<span class="spin" aria-hidden="true"></span>'+esc(s.kind==='login'&&o.label==='Retry'?'Retrying\u2026':'Sending\u2026'):esc(o.label)+'<span class="kh">'+esc(stkKeyHint(o))+'</span>')+'</button>';}).join('')+'</div>';
+  if(s.free_text)h+='<div class="stk-f"><input id="stkIn" maxlength="3000" placeholder="'+esc(STK_PH[s.kind]||'Type an answer')+'" aria-label="Typed answer" value="'+esc(STK.draft||'')+'"'+(pend?' disabled':'')+'>'+
+    '<button type="button" class="btn sm primary" id="stkGo"'+(pend?' disabled':'')+'>'+(pend&&STK.pending==='_text'?'<span class="spin" aria-hidden="true"></span> Sending\u2026':'Send')+'</button></div>';
+  h+='<div class="stk-st" id="stkSt">'+esc(STK.note||'')+'</div></div>';
+  el.innerHTML=h; el.hidden=false;
+  el.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>stuckSend(s,T,{label:s.options[+b.dataset.si].label}));
+  const inp=$('stkIn'); if(inp){inp.oninput=()=>{STK.draft=inp.value;};
+    inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();e.stopPropagation();$('stkGo').click();}};
+    $('stkGo').onclick=()=>{const v=inp.value.trim();if(!v){inp.focus();return;}stuckSend(s,T,{text:v});};}
+}
+async function stuckSend(s,T,c){
+  if(STK&&STK.pending&&Date.now()-STK.at<9000)return;
+  STK=Object.assign(STK||{},{sig:s.sig,name:T.name,pending:c.label||'_text',at:Date.now(),note:''});
+  stuckRender(s,T);
+  let j=null;
+  try{j=await actPost({action:'session_send',name:T.name,host:T.host,stuck:Object.assign({sig:s.sig,kind:s.kind},c)});}catch(e){j={ok:false,msg:''+e};}
+  if(!STK||STK.sig!==s.sig){return;}
+  if(j&&j.ok){STK.note=j.msg||'sent';if(c.text)STK.draft='';toast(j.msg||'Sent');}
+  else{STK.pending=null;STK.note=(j&&j.msg)||'failed';toast(STK.note);}
+  const st=$('stkSt'); if(st){st.textContent=STK.note;st.className='stk-st '+(j&&j.ok?'ok':'bad');}
+  if(!(j&&j.ok))stuckRender(s,T);
+  setTimeout(()=>chPoll(false),400); setTimeout(()=>chPoll(false),1800);
+  setTimeout(()=>{if(STK&&STK.sig===s.sig&&STK.pending){STK.pending=null;STK.note='Still showing the same screen: pick again or open the session.';
+    const t=tgt(),sk=stuckOf(t);if(sk&&sk.s.sig===s.sig)stuckRender(sk.s,sk.t);}},9500);
+}
 /* 2026-12-10 interview mode: Claude's AskUserQuestion picker, same keys as the terminal.
    Up/Down move, Left/Right switch question, Enter picks (single) / ticks (multi), Space ticks, 1-9 jump, Esc cancels. */
 let IV=null; const IV_DONE=new Set();  // answered question ids (a cached poll may still carry them)
@@ -1582,7 +1693,7 @@ async function personFetch(list,thread,withAfter){
       if(c.reset||!withAfter)s.items=(c.items||[]).concat(s.items.filter(y=>/^tmp/.test(y.id))); else{const ix={};s.items.forEach((y,i)=>ix[y.id]=i);(c.items||[]).forEach(y=>{if(y.id in ix)s.items[ix[y.id]]=y;else s.items.push(y);});}
       const real=s.items.filter(y=>y.party==='owner'&&!/^tmp/.test(y.id));  // optimistic bubbles go once the real one is in
       s.items=s.items.filter(y=>!(/^tmp/.test(y.id)&&real.some(r=>msgNorm(r.text)===msgNorm(y.text)&&Math.abs((r.t||0)-(y.t||0))<=120)));
-      s.live=c.live; s.busy=c.busy; s.loaded=true; s.order=c.order; s.dialog=c.dialog; s.ask=c.ask; s.resumable=!!c.resumable; s.stop=c.stop||''; s.hint=c.hint||'';}
+      s.live=c.live; s.busy=c.busy; s.loaded=true; s.order=c.order; s.dialog=c.dialog; s.stuck=c.stuck||null; s.ask=c.ask; s.resumable=!!c.resumable; s.stop=c.stop||''; s.hint=c.hint||'';}
     if(x.thread&&!x.thread.error){const nw=(x.thread.items||[]).map(y=>Object.assign({},y,{ord:s.name,ordHost:s.host,id:s.name+':'+y.id}));
       const tmp=(s.chat||[]).filter(y=>/:tmp/.test(y.id)&&y.src!=='NOT SENT'&&!nw.some(r=>msgNorm(r.text)===msgNorm(y.text)&&Math.abs((r.t||0)-(y.t||0))<=300));
       s.chat=nw.concat(tmp);}

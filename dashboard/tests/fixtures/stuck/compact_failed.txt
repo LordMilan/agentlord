@@ -1,0 +1,8 @@
+❯ keep going
+
+  ⎿  Error: Error during compaction: Conversation too long. Press esc twice to go up a few messages and try again.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

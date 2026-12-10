@@ -139,7 +139,9 @@ def status():
         out = r.stdout + r.stderr
     except Exception as e:
         return False, 0, str(e)
-    if "session: exists=true" not in out or "messaging: available=true" not in out:
+    # 2026-12-10: "messaging: available=false" alone is not a sign-out: right after a sign-in the messaging
+    # token comes back a bit later, while the session exists and directApi is already valid.
+    if "session: exists=true" not in out or not re.search(r"(?m)^\s*(?:directApi|messaging):\s*available=true", out):
         return False, 0, out
     # 2026-12-08: msteams sometimes prints "minutesRemaining=…" (no number); read the expiresAt time instead,
     # else a valid token counted as 0 min and the keeper thought Teams was signed out (laptop, 09:25)
@@ -357,14 +359,27 @@ def main():
             if st.get("step") == "signed in":
                 time.sleep(10)
                 sign.stop()
-                if silent_login():
+                stuck_ok = silent_login()
+                # the page says signed in but status can lag (the messaging token comes back later):
+                # ask status 3 more times over about 60 s before calling it "did not stick"
+                tries = 0
+                while not stuck_ok and tries < 3:
+                    tries += 1
+                    save(step="signed in", t=int(time.time()))
+                    time.sleep(20)
+                    ok, mins, raw = status()
+                    stuck_ok = ok and mins > 5
+                    log("after sign-in: status check", tries, "ok" if stuck_ok else "still out")
+                if stuck_ok:
                     ok, mins, _ = status()
-                    save(state="ok", number=None, step="", url=None, ok_since=int(time.time()), t=int(time.time()))
+                    save(state="ok", number=None, step="signed in", url=None, ok_since=int(time.time()), t=int(time.time()))
                     log("signed in again, tokens", mins, "min")
                     tg("Teams connected again.")
                 else:
-                    save(state="needs_login", step="waiting for you: sign-in did not stick, tap OK to try again")
-                    log("sign-in page finished but msteams status is still out")
+                    _, _, raw = status()
+                    why = "msteams status: " + ("no session" if "session: exists=true" not in raw else "tokens not available")
+                    save(state="needs_login", step="waiting for you: sign-in did not stick (%s), tap OK to try again" % why)
+                    log("sign-in page finished but msteams status is still out after 3 checks:", why)
             time.sleep(5)
             continue
         if st.get("state") == "needs_login" and sign.page is not None:

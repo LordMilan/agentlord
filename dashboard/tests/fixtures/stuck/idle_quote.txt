@@ -1,0 +1,9 @@
+● The dialog asks "Do you want to proceed?" with 1. Yes and 2. No, and the footer says enter to confirm · esc to cancel.
+  Should I add that to the docs?
+
+✻ Cooked for 16s · done 9:19 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 1. merge the PR
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 2 agents

@@ -915,8 +915,9 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "session_send":
                 # 2026-12-02 attn: the owner's answer from the Needs-you card, typed into that Claude session
                 sname, key = str(body.get("name", "")), body.get("key")
-                ok, msg = activity.send_to_session(ACT_CFG, sname, text=body.get("text"), key=key, ask=body.get("ask"))
-                what = "answered a question" if body.get("ask") else ("key " + str(key)) if key is not None else \
+                ok, msg = activity.send_to_session(ACT_CFG, sname, text=body.get("text"), key=key, ask=body.get("ask"),
+                                                   stuck_choice=body.get("stuck") if isinstance(body.get("stuck"), dict) else None)
+                what = "answered a question" if body.get("ask") else ("stuck screen: " + str((body.get("stuck") or {}).get("label") or "typed answer")[:60]) if isinstance(body.get("stuck"), dict) else ("key " + str(key)) if key is not None else \
                     ("text: " + " ".join(str(body.get("text") or "").split())[:100])
                 record(sname, ("sent " if ok else "send FAILED ") + what + ("" if ok else " (" + msg[:80] + ")"),
                        "laptop dashboard reply")
