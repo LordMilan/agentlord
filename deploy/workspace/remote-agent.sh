@@ -65,9 +65,11 @@ case "$CMD" in
     T=$(printf '%s' "${1:?base64 text}" | base64 -d) || exit 1
     tmux has-session -t "=$SESS" 2>/dev/null || { login_ok || { echo "NOLOGIN ${CC:-$HOME/.claude}"; exit 3; }
       tmux new-session -d -s "$SESS" -x 200 -y 50 "$(inner "${AGENT_CWD:-$HOME}")"; sleep 8; }
-    tmux send-keys -t "=$SESS" -l -- "$T" && sleep 1 && tmux send-keys -t "=$SESS" Enter && echo OK ;;
+    # pane targets need "=<session>:" (exact session, its current window); a bare "=<session>" is only valid for
+    # session commands and tmux 3.2 answers "can't find pane" (local Teams workers never got their ask, 2026-12-10)
+    tmux send-keys -t "=$SESS:" -l -- "$T" && sleep 1 && tmux send-keys -t "=$SESS:" Enter && echo OK ;;
   screen)
-    tmux capture-pane -p -t "=$SESS" | tail -40 ;;
+    tmux capture-pane -p -t "=$SESS:" | tail -40 ;;
   run)
     cd "${1:-${AGENT_CWD:-$HOME}}" 2>/dev/null || cd "$HOME"
     # only export a config dir that was chosen: exporting ~/.claude itself makes Claude look for another login

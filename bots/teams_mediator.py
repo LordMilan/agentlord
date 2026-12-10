@@ -127,6 +127,7 @@ def jsave(p, d):
 
 
 def tg(text):
+    log("notify:", text[:300])  # also in the log: without Telegram this was the only trace of a failure
     try:
         cmd = [TGSEND, "[TEAMS] " + text]
         subprocess.run((["python3"] + cmd) if TGSEND.endswith(".py") else cmd, timeout=60, capture_output=True)
