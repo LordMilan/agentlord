@@ -221,7 +221,7 @@ def start_session(state, alias, suffix=""):
         if not ok:  # never start a Claude that would sit at the sign-in screen
             return why + " (or send /login here)"
         cl = f"{HOME}/.local/bin/claude"
-        fresh = safety.launch_line("owner", cwd, cdir, claude=cl)
+        fresh = safety.launch_line("owner", cwd, cdir, claude=cl, reply=True)
         with open(script, "w") as f:
             f.write("#!/bin/bash -l\n"
                     f"cd {cwd}\n"
@@ -230,7 +230,7 @@ def start_session(state, alias, suffix=""):
                     # --continue resumes this folder's last conversation after a restart/reboot;
                     # extra named sessions start fresh so they don't take over the main one's chat
                     + (f"{fresh}\n" if suffix else
-                       safety.launch_line("owner", cwd, cdir, pre=["--continue"], claude=cl) + f" || {fresh}\n")
+                       safety.launch_line("owner", cwd, cdir, pre=["--continue"], claude=cl, reply=True) + f" || {fresh}\n")
                     + 
                     'echo "Claude exited ($?). Send /new to restart."\n'
                     "exec bash -l\n")

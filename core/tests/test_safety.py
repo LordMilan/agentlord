@@ -97,6 +97,24 @@ class Modes(Base):
         self.assertEqual(h["matcher"], "Bash|Write|Edit|MultiEdit|NotebookEdit")
         self.assertIn("guard.py", h["hooks"][0]["command"])
 
+    def test_reply_hooks_for_owner_sessions(self):
+        """reply=True adds the Stop/Notification/StopFailure hooks (hooks/tg-hook.sh) via --settings, without limits
+        too, so a Google Chat notes reply works on a fresh Claude config that has no hooks of its own."""
+        a = safety.claude_args("owner", self.prof(permission="default"), reply=True)
+        self.assertEqual(a[:3], ["--permission-mode", "default", "--settings"])
+        with open(a[3]) as f:
+            h = json.load(f)["hooks"]
+        self.assertNotIn("PreToolUse", h)
+        for ev, arg in (("Stop", "stop"), ("Notification", "notify"), ("StopFailure", "fail")):
+            c = h[ev][0]["hooks"][0]["command"]
+            self.assertTrue(c.endswith(" " + arg), c)
+            self.assertIn(os.path.join("hooks", "tg-hook.sh"), c)
+            self.assertTrue(os.path.exists(safety.REPLY_HOOK))
+        p = self.prof(limits=[{"pattern": "rm -rf", "reason": "x", "kind": "command"}])
+        with open(safety.claude_args("owner", p, reply=True)[-1]) as f:
+            self.assertEqual(sorted(json.load(f)["hooks"]), ["Notification", "PreToolUse", "Stop", "StopFailure"])
+        self.assertNotIn("--settings", safety.claude_args("owner", self.prof(permission="default")))
+
 
 class Sandbox(Base):
     def test_wrap_contains_binds(self):

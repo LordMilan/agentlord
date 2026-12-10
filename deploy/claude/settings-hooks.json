@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/agentlord/tg-hook.sh stop",
+            "command": "bash ~/agentlord/hooks/tg-hook.sh stop",
             "timeout": 20
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/agentlord/tg-hook.sh notify",
+            "command": "bash ~/agentlord/hooks/tg-hook.sh notify",
             "timeout": 20
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/agentlord/tg-hook.sh fail",
+            "command": "bash ~/agentlord/hooks/tg-hook.sh fail",
             "timeout": 20
           }
         ]
