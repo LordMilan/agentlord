@@ -98,7 +98,7 @@ self.addEventListener('message', e => {
 async function tok() {
   try { const r = await (await caches.open(TOKC)).match('/__t'); return r ? await r.text() : ''; } catch (_) { return ''; }
 }
-const SW_VERSION = '2026-12-10g';  // bump on push-handling changes so installed apps update the worker
+const SW_VERSION = '2026-12-10h';  // bump on push-handling changes so installed apps update the worker
 self.addEventListener('push', e => {
   e.waitUntil((async () => {
     let d = {};

@@ -22,7 +22,10 @@ import json
 
 COMMON = """
 ## How to work (all settings pages)
-- Repo: the AgentLord folder (the dashboard's own repo). Dashboard API on this computer: {origin}.
+- Repo: the AgentLord folder (the dashboard's own repo). You already run IN that folder: run commands exactly as
+  written here (`python3 order-board.py list`, `python3 scripts/setup.py ...`, the curl lines), one per call, NEVER
+  prefixed with `cd <dir> &&` and never chained with `;`: a compound command is not covered by the allow rules and
+  stops on a permission prompt. Dashboard API on this computer: {origin}.
   Read: `curl -s -H "X-Dash: 1" {origin}/api/<endpoint>`.
   Change: `curl -s -X POST -H "X-Dash: 1" -H "Content-Type: application/json" {origin}/api/action -d '<json>'`.
 - 1. Read the current state first (the GET endpoints above) and tell me in 2-3 lines what is set now.
@@ -49,9 +52,8 @@ PAGES = {
     "conn": {
         "title": "Chat apps", "group": "Connections",
         "lead": "Google Chat, Teams, Telegram and the remote machine: login state, alias, how often each bot checks.",
-        "examples": ["Rename the Google Chat alias to TEAM", "Check Teams every 30 seconds instead of 60",
-                     "Is the Google Chat login still valid? Fix it if not", "Why are my Telegram messages not arriving?",
-                     "I don't use Teams: turn it off"],
+        "examples": ["Connect to my AWS WorkSpace over SSM", "Connect to my VPS over SSH", "Use Tailscale to reach my home PC",
+                     "Run Teams workers on this computer instead", "Check why the remote machine is unreachable"],
         "files": ["core/conns.py", "core/needed.py", "core/remote.py", "dashboard/groups.py", "scripts/gchat-reauth.py",
                   "config/connections.example.json"],
         "apis": ["/api/groups"], "actions": ["conn_set", "needed_set", "remote_test", "remote_set"],
@@ -328,7 +330,22 @@ CSS = r"""
 .cfg-ban .cb-r{flex-basis:100%;color:var(--muted);font-size:12px;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .cfg-ban .sdot{width:9px;height:9px;border-radius:50%;background:#3fb950;flex:none}.cfg-ban.run .sdot{background:#2f81f7}
 .cfg-flash{animation:cfgFlash 2.4s ease-out}@keyframes cfgFlash{0%{background:rgba(63,185,80,.28)}100%{background:transparent}}
-@media (max-width:759px){.cfg-ask .ac-f .btn.primary{width:100%}.cfg-ask .ac-ex button{flex:1 1 100%}}
+@media (max-width:759px){  /* 2026-12-10 phones: full width box, one scrolling row of chips, 44 px tap targets, nothing sideways */
+  .cfg-slot{margin:0 0 12px;max-width:100%;overflow:hidden}
+  .cfg-ask{padding:12px;border-radius:12px}
+  .cfg-ask .ac-h b{min-width:0;font-size:14.5px}
+  .cfg-ask>p{font-size:12.5px}
+  .cfg-ask textarea{font-size:16px;min-height:72px}
+  .cfg-ask .ac-ex{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;
+    margin:0 -12px;padding:2px 12px 6px;scrollbar-width:none}
+  .cfg-ask .ac-ex::-webkit-scrollbar{display:none}
+  .cfg-ask .ac-ex button{flex:0 0 auto;max-width:78vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:40px;scroll-snap-align:start}
+  .cfg-ask .ac-f{position:sticky;bottom:0;background:inherit;padding-top:6px}
+  .cfg-ask .ac-f .btn{min-height:44px}.cfg-ask .ac-f .btn.primary{width:100%}
+  .cfg-ask details.ac-how>summary{min-height:40px;display:flex;align-items:center}
+  .cfg-ask details.ac-how pre{max-width:100%;overflow-x:hidden}
+  .subp .desc{font-size:13px;line-height:1.45}
+}
 """
 
 JS = r"""
@@ -337,7 +354,7 @@ const CFG_SPARK='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"
 function cfgPrompt(k){const p=CFG_PAGES[k];return p?p.prompt.split('{origin}').join(location.origin):'';}
 function cfgBox(k){const p=CFG_PAGES[k]; if(!p)return '';
   return '<div class="panel ask-claude cfg-ask" data-cfgk="'+k+'"><div class="ac-h"><span class="ac-ic">'+CFG_SPARK+'</span><b>Configure with Claude</b><span class="ac-pg">'+esc(p.group)+' · '+esc(p.title)+'</span></div>'+
-    '<p>Say what you want in plain words. Claude reads what is set up, asks if anything is unclear, makes the change, checks it and tells you what changed. Nothing changes until it does.</p>'+
+    '<p>Say what you want in plain words. Claude asks if unsure, makes the change and tells you what changed.</p>'+
     '<textarea class="cfg-in" id="cfgIn-'+k+'" maxlength="3000" rows="2" placeholder="e.g. '+esc(p.examples[0]||'')+'" aria-label="What should Claude change on '+esc(p.title)+'"></textarea>'+
     '<div class="ac-ex-l">Try:</div><div class="ac-ex">'+p.examples.map(x=>'<button type="button" data-cfgex="'+esc(x)+'">'+esc(x)+'</button>').join('')+'</div>'+
     '<div class="ac-f"><button class="btn primary" data-cfggo="'+k+'">Start with Claude</button><span class="small">opens as a chat · Ctrl+Enter</span><span class="sp"></span></div>'+
@@ -393,7 +410,7 @@ async function cfgStart(k,btn){
   if(!t){toast('Type what you want first, or pick an example');ta&&ta.focus();return;}
   const text=('My request: "'+t+'"\n\n'+cfgPrompt(k)+cfgExtra(k)).slice(0,8000);
   const old=btn.textContent; btn.disabled=true; btn.textContent='Starting…';
-  try{const j=await post({action:'worker_request',label:(p.title+': '+t).slice(0,60),text});
+  try{const j=await post({action:'worker_request',label:(p.title+': '+t).slice(0,60),text,cwd:'app'});
     if(j.ok&&j.name){toast('Started');ta.value='';cfgRunSet(k,{name:j.name,host:j.host||'',t:Date.now(),ask:t});chatOpen(j.name,j.host||'',{starting:true,back:{settings:k}});}else toast(j.msg||'Could not start');}
   catch(e){toast(''+e);}
   btn.disabled=false; btn.textContent=old;}

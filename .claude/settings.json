@@ -35,6 +35,17 @@
       "Bash(curl -s http://127.0.0.1*)",
       "Bash(curl -s http://127.0.0.1:*)",
       "Bash(curl -s http://localhost:*)",
+      "Bash(python3 order-board.py list:*)",
+      "Bash(python3 order-board.py note:*)",
+      "Bash(python3 order-board.py done:*)",
+      "Bash(python3 order-board.py tell:*)",
+      "Bash(python3 scripts/setup.py check:*)",
+      "Bash(python3 scripts/setup.py show:*)",
+      "Bash(curl -s -H \"X-Dash: 1\" http://localhost:*)",
+      "Bash(curl -s -m 10 -H \"X-Dash: 1\" http://localhost:*)",
+      "Bash(curl -s -H \"X-Dash: 1\" http://127.0.0.1:*)",
+      "Bash(curl -s -m 10 -H \"X-Dash: 1\" http://127.0.0.1:*)",
+      "Bash(curl -sS -H \"X-Dash: 1\" http://localhost:*)",
       "Read(./**)",
       "Edit(./config/**)",
       "Write(./config/**)"
@@ -42,6 +53,12 @@
     "deny": [
       "Read(./config/env.secret)",
       "Read(./config/local/google-*.json)"
+    ],
+    "ask": [
+      "Bash(curl * -d *)",
+      "Bash(curl * --data*)",
+      "Bash(curl * -X POST*)",
+      "Bash(curl -X POST*)"
     ]
   }
 }

@@ -1,12 +1,12 @@
 """Eye-friendly themes (2026-12-07).
 
 Themes (localStorage 'theme', per device):
-  dimmed  NEW DEFAULT. Soft dark grey in the style of GitHub Dark Dimmed: no glow, no scanlines, no corner brackets,
+  dimmed  Soft dark grey in the style of GitHub Dark Dimmed: no glow, no scanlines, no corner brackets,
           one calm blue accent, green / amber / red only for status, sans for prose, mono only for code and ids.
   light   warm off-white for daytime, same structure and the same single accent (darker).
   neon    the dark terminal skin (neon.py) exactly as before.
-  auto    light from 07:00 to 18:00 on this device's clock, dimmed otherwise.
-Old stored values: '' and 'dark' -> dimmed (neon was never a deliberate choice), 'light' stays light.
+  auto    DEFAULT (2026-12-10). light from 07:00 to 18:00 on this device's clock, dimmed otherwise.
+Old stored values: '' and 'dark' -> auto (2026-12-10; was dimmed), 'light' stays light. Every browser is moved to auto once (thAutoV1).
 
 Home (2026-12-10): light when the effective theme is light (home.py light layer), otherwise neon exactly as before.
 
@@ -24,7 +24,9 @@ NEON_TAIL_MARK = "/* ===== 2026-12-07 friendly bot names"
 
 HEAD_JS = r"""
 (function(){var D=document.documentElement,W=window;
-W.thNorm=function(v){return v==='light'||v==='neon'||v==='auto'||v==='dimmed'?v:'dimmed';};
+W.thNorm=function(v){return v==='light'||v==='neon'||v==='auto'||v==='dimmed'?v:'auto';};
+/* 2026-12-10: Auto is the default (light by day, neon Home / dimmed pages at night); one-time move to Auto */
+try{if(!localStorage.getItem('thAutoV1')){localStorage.setItem('thAutoV1','1');localStorage.setItem('theme','auto');}}catch(e){}
 W.thEff=function(v,home){v=W.thNorm(v);if(v==='auto'){var h=new Date().getHours();v=h>=7&&h<18?'light':'dimmed';}if(home)return v==='light'?'light':'neon';return v;};
 W.thSet=function(v,home){var e=W.thEff(v,home);if(D.getAttribute('data-th')===e)return e;
   D.classList.remove('th-dimmed','th-light','th-neon');D.classList.add('th-'+e);D.setAttribute('data-th',e);
@@ -35,9 +37,9 @@ var pane=/[?&]pane=/.test(location.search),h=(location.hash||'#home').slice(1).s
 W.thSet(v,!pane&&(h==='home'||h===''));})();
 """
 
-JS = r"""/* theme (2026-12-07, themes.py): dimmed (default) | light | neon | auto (light 07:00-18:00, else dimmed). Home: light if light, else neon. */
-const TH_ORDER=['dimmed','light','neon','auto'], TH_NAME={dimmed:'Dimmed',light:'Light',neon:'Neon',auto:'Auto (light by day, dimmed at night)'};
-let theme='dimmed';try{theme=thNorm(localStorage.getItem('theme')||'');}catch(e){}
+JS = r"""/* theme (2026-12-07, themes.py): auto (default, light 07:00-18:00, else dimmed) | light | neon | dimmed. Home: light if light, else neon. */
+const TH_ORDER=['auto','light','neon','dimmed'], TH_NAME={dimmed:'Dimmed',light:'Light',neon:'Neon',auto:'Auto (light by day, dark at night) · default'};
+let theme='auto';try{theme=thNorm(localStorage.getItem('theme')||'');}catch(e){}
 function thUi(){const b=$('themeBtn');if(b)b.title='Theme: '+TH_NAME[theme]+' (click to change)';
   document.querySelectorAll('#thOpts input').forEach(i=>i.checked=i.value===theme);}
 function applyTheme(){let home=false;try{home=!PANE&&sec==='home';}catch(e){} thSet(theme,home);thUi();}

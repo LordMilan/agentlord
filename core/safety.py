@@ -141,6 +141,28 @@ def settings_path(name):
 REPLY_HOOK = os.path.join(ROOT, "hooks", "tg-hook.sh")
 
 
+def self_allow(owner=True):
+    """2026-12-10: allow rules for the read-only / self tools a worker runs on this install, so they never stop on a
+    permission prompt: the order board (list, note, done, tell), the setup checks, and (owner's own workers only) GETs to
+    the local dashboard API. Absolute paths (a worker may start in another folder) plus the plain form for the app
+    folder. POSTs to the dashboard still ask (see ASK_RULES)."""
+    board = os.path.join(ROOT, "order-board.py")
+    out = []
+    for b in (board, "order-board.py"):
+        out += ["Bash(python3 %s %s:*)" % (b, v) for v in ("list", "note", "done", "tell")]
+    for sp in (os.path.join(ROOT, "scripts", "setup.py"), "scripts/setup.py"):
+        out += ["Bash(python3 %s check:*)" % sp, "Bash(python3 %s show:*)" % sp, "Bash(python3 %s --help)" % sp]
+    if owner:
+        for h in ("http://localhost:", "http://127.0.0.1:"):
+            out += ['Bash(curl -s -H "X-Dash: 1" %s*)' % h, 'Bash(curl -s -m 10 -H "X-Dash: 1" %s*)' % h,
+                    'Bash(curl -sS -H "X-Dash: 1" %s*)' % h]
+    return out
+
+
+# A dashboard POST changes settings: always ask, even when an allow rule above matches the prefix.
+ASK_RULES = ["Bash(curl * -d *)", "Bash(curl * --data*)", "Bash(curl * -X POST*)", "Bash(curl -X POST*)"]
+
+
 def write_settings(name, limits=True, reply=False):
     """The --settings file for a worker. limits: core/guard.py as the PreToolUse hook. reply: hooks/tg-hook.sh as the
     Stop / Notification / StopFailure hook, which posts the answer back to where the prompt came from (Google Chat
@@ -157,8 +179,11 @@ def write_settings(name, limits=True, reply=False):
                                      "timeout": 30}]}]
     path = settings_path(name + ("-reply" if reply else ""))
     tmp = path + ".tmp"
+    data = {"hooks": hooks}
+    if name == "owner":  # 2026-12-10: the owner's workers never stop on the read-only self tools
+        data["permissions"] = {"allow": self_allow(owner=True), "ask": ASK_RULES}
     with open(tmp, "w") as f:
-        json.dump({"hooks": hooks}, f, indent=1)
+        json.dump(data, f, indent=1)
     os.replace(tmp, path)
     return path
 
@@ -168,7 +193,8 @@ def claude_args(name, prof=None, reply=False):
     reply hooks when `reply`)."""
     p = prof or profile(name)
     out = ["--dangerously-skip-permissions"] if p["permission"] == "bypass" else ["--permission-mode", p["permission"]]
-    if p["limits"] or reply:
+    # 2026-12-10: the owner's own workers in a prompting mode get the self-tool allow rules (write_settings)
+    if p["limits"] or reply or (name == "owner" and p["permission"] != "bypass"):
         out += ["--settings", write_settings(name, limits=bool(p["limits"]), reply=reply)]
     return out
 

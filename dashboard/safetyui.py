@@ -6,6 +6,7 @@ Data: GET /api/safety (core/safety.py view()); actions safety_set / safety_test 
 
 HTML = r"""
       <p class="desc">How workers run. <b>Applies to workers started after you save</b>; running ones keep what they started with (hard limits are read live by the guard). Saved on both computers. Defaults: workers <b>ask permission</b> (teammates and the remote machine in Ask mode, your own sessions in Accept edits), no sandbox, no limits.</p>
+      <div class="panel sf-own" id="sfOwn" hidden></div>
       <div id="sfSum"></div>
       <details class="man-fold" id="sfFold"><summary>Edit the profiles by hand <small>(or ask Claude above)</small></summary>
       <div id="sfList"><div class="cdesc">loading...</div></div>
@@ -41,8 +42,22 @@ function sfLimRows(n){const L=SF.lim[n]||[];
     '<input class="sf-why" value="'+esc(r.reason)+'" placeholder="reason shown to Claude" aria-label="Reason">'+
     '<select class="sf-kind" aria-label="Matches"><option value="command"'+(r.kind!=='path'?' selected':'')+'>Bash command</option><option value="path"'+(r.kind==='path'?' selected':'')+'>file path (Write/Edit)</option></select>'+
     '<button class="btn ghost sm" data-sf-limdel="'+n+'" data-i="'+i+'" title="Remove this limit">&times;</button></div>').join('');}
+/* 2026-12-10: one-click switch for the owner's OWN sessions (teammates / groups keep their own, stricter profiles) */
+const SF_OWN=[['bypass','No prompts, full access','Recommended on your own computer. Claude never stops to ask; hard limits (if any) still apply.'],
+  ['acceptEdits','Ask before risky commands','File edits go through; commands ask.'],['default','Ask for everything','Every risky action asks in the chat.']];
+function sfOwnRender(){const el=$('sfOwn'),p=((SF.d||{}).profiles||{}).owner;if(!el||!p)return;el.hidden=false;
+  el.innerHTML='<div class="vhead"><h2>Your own sessions</h2></div><p class="desc">The chats you start from the dashboard or your notes chat. '+
+    'Teammates\' and group workers are set below and never default to bypass.</p><div class="sf-own-o" role="radiogroup" aria-label="Your own sessions">'+
+    SF_OWN.map(([m,l,h])=>'<button type="button" role="radio" aria-checked="'+(p.permission===m)+'" class="btn sm'+(p.permission===m?' primary':' ghost')+'" data-sf-own="'+m+'" title="'+esc(h)+'">'+esc(l)+'</button>').join('')+
+    '</div><div class="small sf-own-h">'+esc((SF_OWN.find(x=>x[0]===p.permission)||[0,0,'Current: '+p.permission])[2])+' Applies to sessions started (or resumed) after the switch.</div>';}
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-sf-own]');if(!b)return;
+  const m=b.dataset.sfOwn, p=JSON.parse(JSON.stringify(SF.d.profiles.owner)); if(p.permission===m)return;
+  if(m==='bypass'&&!confirm('No prompts for your own sessions?\n\nYour own chats then run with --dangerously-skip-permissions: Claude runs every command and edit without asking you. Hard limits (if any) still apply. Teammates\' and group workers are not changed.'))return;
+  p.permission=m; b.disabled=true;
+  const j=await post({action:'safety_set',profile:'owner',data:p}); toast(j.ok?'Saved: your own sessions = '+m:(j.msg||'failed')); if(j.ok)safetyLoad(); else b.disabled=false;});
 function safetyRender(){
   const d=SF.d, bw=d.bwrap;
+  try{sfOwnRender();}catch(e){}
   $('sfList').innerHTML=['owner','teammate','remote'].map(n=>{const p=d.profiles[n],inf=SF_INFO[n],f=p.folders||{};
     const ta=(k,lab,hint)=>'<label class="sf-ta"><span><b>'+lab+'</b> <span class="small">'+hint+'</span></span><textarea rows="4" data-sf-f="'+k+'" spellcheck="false" placeholder="one path per line, ~/ allowed">'+esc((f[k]||[]).join('\n'))+'</textarea></label>';
     return '<div class="panel sf-card" data-sf="'+n+'">'+
@@ -108,6 +123,8 @@ CSS = r"""
 .ask-claude h2{color:var(--accent)}
 .sf-ai textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical}
 
+.sf-own-o{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.sf-own-h{margin-top:4px}
 .sf-card{margin:12px 0}
 .sf-card h3{margin:12px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;opacity:.8}
 .sf-sec{border-top:1px solid var(--line,rgba(127,127,127,.2));padding-top:4px;margin-top:8px}

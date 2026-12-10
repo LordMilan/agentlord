@@ -597,6 +597,23 @@ def _sched_reserved():
         return set()
 
 
+def _mark(name, key):
+    """orders/<ORDER>-start.json {picked, tmux, ready, sent}: when each start step happened (2026-12-10), read by the
+    dashboard's start-progress strip (dashboard/startprog.py)."""
+    p = os.path.join(bridge.DIR, "orders", name + "-start.json")
+    try:
+        d = json.load(open(p))
+    except Exception:
+        d = {}
+    d[key] = int(time.time())
+    try:
+        with open(p + ".tmp", "w") as f:
+            json.dump(d, f)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
+
+
 def start_owner_worker(state, req):
     text = str(req.get("text") or "").strip()[:8000]
     if not text:
@@ -607,14 +624,18 @@ def start_owner_worker(state, req):
     while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
         name += "x"
     wcwd, wacct = workdir_for(config.owner_name(), "", text, ws="me")
+    if req.get("cwd") == "app":  # 2026-12-10: settings / setup / update chats run IN the app folder (no `cd X &&`)
+        wcwd = bridge.DIR
     acct = wacct or live_account(config.owner_name())
     if not acct:
         warn_once("login", "chat-orders: Claude is not logged in; your dashboard task is waiting. "
                            + claude_login.hint(config.claude_dir(ACCOUNT)), 900)
         raise NoLogin()
+    _mark(name, "picked")
     err = start_worker(name, acct, profile="owner", cwd=wcwd)  # the owner's own dashboard task
     if err:
         raise RuntimeError(err)
+    _mark(name, "tmux")
     ctx = req.get("context") or {}
     old, thread = ctx.get("order"), ctx.get("thread") or ""
     if old:  # later follow-ups from the teammate go to the new worker
@@ -635,6 +656,7 @@ def start_owner_worker(state, req):
     if not bridge.wait_ready(name):
         bridge.send(bridge.load(bridge.CONFIG, {}), f"[{name}] Claude prompt not up after 2 min, /use {name} then /screen")
         return name
+    _mark(name, "ready")
     chat_reply = req.get("chat_reply")
     me = config.owner_name()
     wsl = config.workspace("work")
@@ -649,6 +671,7 @@ def start_owner_worker(state, req):
     prompt += COORD.format(session=name, board=BOARD_TOOL, snapshot=snapshot)
     prompt += directory_text("owner")
     submit_long(name, prompt)
+    _mark(name, "sent")
     return name
 
 
@@ -794,6 +817,30 @@ def ack_check(state):
     bridge.save(STATE, state)
 
 
+def requests_waiting():
+    """True when the dashboard queued a request (one listdir, no parsing)."""
+    try:
+        return any(f.endswith(".json") for f in os.listdir(REQ_DIR))
+    except OSError:
+        return False
+
+
+def nap(total, state, tick=1.0):
+    """Sleep up to `total` seconds between Chat polls, but start a dashboard request at once (2026-12-10: a request
+    used to wait for the next Chat poll, up to POLL s plus the Chat calls; now it is picked up within ~1 s)."""
+    end = time.time() + total
+    while True:
+        if requests_waiting() and lease.is_active("chat-orders"):  # never on the standby host
+            try:
+                poll_requests(state)
+            except Exception as e:
+                log("dashboard request error", e)
+        left = end - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(tick, left))
+
+
 def main():
     bridge.ensure_tmux_server()
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -840,9 +887,9 @@ def main():
         except Exception as e:
             log("unsent check error", e)
         try:
-            time.sleep(conns.poll("gchat", POLL))  # editable in Settings > Connections, read every loop
+            nap(conns.poll("gchat", POLL), state)  # editable in Settings > Connections, read every loop
         except Exception:
-            time.sleep(POLL)
+            nap(POLL, state)
 
 
 if __name__ == "__main__":

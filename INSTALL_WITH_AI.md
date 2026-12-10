@@ -272,7 +272,16 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    default reply style?** (single select) **Keep (Recommended)** -> `python3 scripts/setup.py reply-style keep`;
    **Change** -> write their wording into `config/rules/reply-gchat.md` / `reply-teams.md` (`{owner}` = their name).
    Shown and editable later in Settings > Groups > Rules.
-4. **Worker safety** (explain the trade-off):
+4. **Your own sessions** (ask this explicitly, one AskUserQuestion, single select, never skip it): "Your own sessions
+   (the ones you start from the dashboard or your notes chat):"
+   - **No prompts, full access (bypass)** - recommended if this is your own computer. ->
+     `python3 scripts/setup.py safety --owner bypass`
+   - **Ask before risky commands (acceptEdits)** - the install default. -> `python3 scripts/setup.py safety --owner acceptEdits`
+   - **Ask for everything** -> `python3 scripts/setup.py safety --owner default`
+   It is saved in `config/local/safety.json` (`profiles.owner.permission`) and changes with one click in Settings > Safety
+   ("Your own sessions"). It never changes the teammate / group profiles below: those never default to bypass. Any
+   chat stopped on a permission card also offers "Allow everything for this chat" for that one chat.
+5. **Worker safety** (explain the trade-off):
    - Permission mode for teammates' tasks: ask every time (safest, the default), accept edits, or skip permissions (fastest,
      risky).
    - Sandbox teammates' workers (bubblewrap, Linux only): which folders they may write, read, and which are hidden.
@@ -280,7 +289,7 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
      `DROP TABLE`, deleting cloud resources).
    - Save the choice with `python3 scripts/setup.py safety --teammate default --limits suggested` (modes: default,
      acceptEdits, plan, bypass; `--owner` for their own tasks). Extra limits or folders: Settings > Safety.
-5. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
+6. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
    (`read-only` = look things up and answer, `changes` = non-prod changes (default), `full` = may also ask for
    production work) and optional extra rules in plain words (e.g. "only the demo-api repo"). Write them as `level`
    and `rules` on that person's entry (`config/people.json` people / `config/workspaces.json` workspaces.<id>.people).

@@ -334,7 +334,7 @@ def wait_ready(name, timeout=120):
         # ...but a first-run dialog (folder trust etc.) also uses "❯" for its options
         if "Enter to confirm" not in out and any(l.lstrip().startswith("❯") for l in out.splitlines()):
             return True
-        time.sleep(2)
+        time.sleep(1)  # 2026-12-10: 1 s, the prompt is typed in sooner
     return False
 
 

@@ -39,6 +39,19 @@ REL = ("Related message from Zed Example in Team Space about a PR you already ow
        "whether it changes your plan:\nis #12 merged yet?")
 NOTE = "Note from worker ORDER-0042 (same owner, Alex Morgan; this is coordination, not a new order): I hold the dev lock\nmore"
 LONG = "You are a helpful assistant. " + "Follow these rules carefully. " * 40
+# 2026-12-10: dashboard prompts that wrap the owner's own words: 'My request: "<words>"' + a page / setup prompt
+PAGE = ("You are configuring my AgentLord dashboard from Settings > Chat apps.\n\n## This page\n- Connections ...\n\n"
+        "## How to work (all settings pages)\n- Repo: the AgentLord folder ...\n" + "v " * 200)
+CFG_TASK = ("You are a background worker started by Alex Morgan from the bot dashboard (not by a teammate's\n"
+            "Chat message). Rules...\n" + "y " * 300 + "\n\nAlex Morgan's instruction (from the dashboard):\n"
+            'Alex Morgan (from the dashboard): My request: "Why are my Telegram messages not arriving?"\n\n' + PAGE +
+            "\n\nCoordination with the other workers. Several ORDER-* workers ...\n- x")
+CFG_RAW = 'My request: "Why are my Telegram messages not arriving?"\n\n' + PAGE
+SETUP_TASK = CFG_TASK.replace('My request: "Why are my Telegram messages not arriving?"\n\n' + PAGE,
+                              'My request: "Set up Alarm Triage"\n\nSet up Alarm Triage (bot id alert-watcher) for AgentLord '
+                              'on this computer. What it is for: ... ' + "u " * 200)
+UPDATE_RAW = 'My request: "Update / install AgentLord"\n\nUpdate / install AgentLord with Claude: bring this install up ...'
+MULTI = 'My request: "Rename the alias to "TEAM"\nand check every 30 s"\n\n' + PAGE
 
 
 def check(name, got, **want):
@@ -62,6 +75,16 @@ def main():
     check("related", P.fold(REL), kind="related", who="Zed Example", text="is #12 merged yet?")
     check("note", P.fold(NOTE), kind="note", who="ORDER-0042", text="I hold the dev lock")
     check("instructions only", P.fold(LONG), kind="prompt", text="")
+    for nm, t, want in (("configure task", CFG_TASK, "Why are my Telegram messages not arriving?"),
+                        ("configure raw", CFG_RAW, "Why are my Telegram messages not arriving?"),
+                        ("set up with Claude", SETUP_TASK, "Set up Alarm Triage"),
+                        ("update with Claude", UPDATE_RAW, "Update / install AgentLord"),
+                        ("multi-line request with quotes", MULTI, 'Rename the alias to "TEAM"\nand check every 30 s')):
+        f = P.fold(t)
+        assert f and f["text"] == want and f["who"] == "", (nm, f and f["text"])
+        assert "How to work" in f["instr"] or "Update / install AgentLord with" in f["instr"] or "Alarm Triage (bot id" in f["instr"], nm
+    assert P.preview(CFG_TASK) == "Why are my Telegram messages not arriving?"
+    assert P.fold('My request: "x" but more on the same line') is None  # not the dashboard shape: as is
     # ordinary messages are left alone
     for t in ("hi", "You are right, ship it", "please check the logs\nand report", "", None,
               "Alex Morgan (from the dashboard): do x"):
