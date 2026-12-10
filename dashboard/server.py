@@ -1077,6 +1077,14 @@ class Handler(BaseHTTPRequestHandler):
             self._json(schedules.view())
             return
 
+        if path == "/api/workdirs":  # where workers start (core/workdirs.py)
+            if not ok:
+                self._deny()
+                return
+            import workdirs
+            self._json(workdirs.view())
+            return
+
         if path == "/api/safety":  # worker safety profiles (core/safety.py)
             if not ok:
                 self._deny()
@@ -1288,6 +1296,11 @@ class Handler(BaseHTTPRequestHandler):
                         _g.invalidate()
                     except Exception:
                         pass
+                self._json({"ok": ok2, "msg": msg})
+                return
+            if action == "workdir_remove":  # Settings > Projects (core/workdirs.py), this computer only
+                import workdirs
+                ok2, msg = workdirs.remove(body.get("index"))
                 self._json({"ok": ok2, "msg": msg})
                 return
             if action in ("safety_set", "safety_test", "safety_gate", "conn_set"):

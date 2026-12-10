@@ -222,6 +222,29 @@ def write_home():
         "refreshToken": "demo", "refreshTokenExpiresAt": int((NOW + 20 * 86400) * 1000)}}, 0o600)
     for d in ("work/acme-api", "work/acme-web", "work/billing-svc", "client"):
         os.makedirs(os.path.join(HOMED, d), exist_ok=True)
+    # Settings > Projects (core/workdirs.py): project folders with CLAUDE.md / memory, a second Claude config folder
+    for d in ("work/acme-api", "work/billing-svc", "client"):
+        write(os.path.join(HOMED, d, "CLAUDE.md"), "# %s\n\nFictional demo project notes.\n" % os.path.basename(d))
+    write(os.path.join(CLAUDE, "projects", enc(os.path.join(HOMED, "work", "acme-api")), "memory", "MEMORY.md"),
+          "- migrations use --lock-timeout=5s\n- staging deploys are fine without asking\n")
+    write(os.path.join(CLAUDE, "projects", enc(os.path.join(HOMED, "work", "acme-api")), "memory", "testing.md"),
+          "- run the API tests with make test\n")
+    cl2 = os.path.join(HOMED, ".claude-client")
+    wjson(os.path.join(cl2, ".claude.json"), {"oauthAccount": {"emailAddress": "alex.morgan@example.com"}})
+    wjson(os.path.join(cl2, ".credentials.json"), {"claudeAiOauth": {
+        "refreshToken": "demo", "refreshTokenExpiresAt": int((NOW + 20 * 86400) * 1000)}}, 0o600)
+    for i in range(4):
+        c = os.path.join(HOMED, "client")
+        write(os.path.join(cl2, "projects", enc(c), "demo-%d.jsonl" % i), json.dumps({"type": "user", "cwd": c}) + "\n")
+    write(os.path.join(cl2, "projects", enc(os.path.join(HOMED, "client")), "memory", "MEMORY.md"),
+          "- the client's staging data is only reachable from the devbox\n")
+    wjson(os.path.join(HOMED, ".claude-old", "settings.json"), {})
+    wjson(os.path.join(APP, "config", "workdirs.json"), {
+        "default": {"cwd": "~/work/acme-api", "config_dir": "~/.claude"},
+        "routes": [{"label": "Billing", "person": "sam", "cwd": "~/work/billing-svc"},
+                   {"label": "Invoices", "keywords": ["invoice", "billing"], "cwd": "~/work/billing-svc"},
+                   {"label": "Frontend", "space": "spaces/TEAM01", "keywords": ["css", "react"], "cwd": "~/work/acme-web"},
+                   {"label": "Client", "workspace": "client", "cwd": "~/client", "config_dir": "~/.claude-client"}]})
 
 
 # ------------------------------------------------------------------------------------------------- transcripts

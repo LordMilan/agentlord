@@ -62,6 +62,9 @@ SHOTS = [
     {"name": "26-setup-remote", "url": "@ORDER-1310", "wait": 4000},
     {"name": "27-setup-safety", "url": "@ORDER-1335", "wait": 4000},
     {"name": "28-setup-jira", "url": "@ORDER-1402", "wait": 4000},
+    {"name": "29-projects", "url": "#workdirs", "wait": 1500},
+    {"name": "30-phone-projects", "url": "#workdirs", "viewport": PHONE, "wait": 1500,
+     "actions": [("eval", "document.querySelector('#wdList').scrollIntoView()"), ("wait", 600)]},
 ]
 
 INSTALL_HTML = r"""<!DOCTYPE html>

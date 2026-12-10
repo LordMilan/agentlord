@@ -26,6 +26,16 @@ Every subcommand only reads, or writes your own gitignored files under config/. 
   python3 scripts/setup.py reply-style keep|show      keep the default chat reply style (writes config/rules/
                                                        reply-gchat.md + reply-teams.md, never over their own) / print it
   python3 scripts/setup.py folder ~/agentlord-work     create a worker folder (inside your home folder)
+  python3 scripts/setup.py projects [--depth 3] [--json]   candidate project folders: git repos under ~ (depth 3),
+                                                       folders with Claude history, the folder you started in; with
+                                                       CLAUDE.md / memory / past-session badges (read-only)
+  python3 scripts/setup.py claude-dirs [--folder <path> ...]   Claude config folders (CLAUDE_CONFIG_DIR, ~/.claude,
+                                                       ~/.claude-*): logged in? past sessions for the given folders
+  python3 scripts/setup.py workdir show|default|add|remove ...   the workdir map, config/workdirs.json:
+      workdir default <path> [--config-dir <dir>]      where workers start when no route matches
+      workdir add <path> [--person k] [--group work|client|me] [--space id] [--keyword w ...] [--label L]
+                         [--config-dir <dir>]          a route: that person / group / space / keyword -> folder
+      workdir remove <n>                               drop route n (as numbered by `workdir show`)
   python3 scripts/setup.py telegram-pair               new TELEGRAM_PAIR_CODE in config/env.secret (prints the code
                                                        to send to your bot once; never prints the other secrets)
   python3 scripts/setup.py secrets                     which keys config/env.secret has (names only, never values)
@@ -387,6 +397,131 @@ def cmd_folder(a):
     print("folder ready:", p)
 
 
+def _workdirs():
+    import workdirs
+    return workdirs
+
+
+def _badges(i):
+    b = []
+    if i.get("claude_md"):
+        b.append("CLAUDE.md")
+    if i.get("memory"):
+        b.append("memory %d" % i["memory"])
+    n = i["sessions"] if isinstance(i.get("sessions"), int) else sum((i.get("sessions") or {}).values())
+    if n:
+        b.append("%d past session%s" % (n, "" if n == 1 else "s"))
+    return ", ".join(b) or "-"
+
+
+def _home(p):
+    h = os.path.expanduser("~")
+    return "~" + p[len(h):] if p == h or p.startswith(h + os.sep) else p
+
+
+def cmd_projects(a):
+    w = _workdirs()
+    c = w.candidates(depth=a.depth, launch_dir=os.environ.get("AGENTLORD_LAUNCH_DIR") or os.getcwd())
+    if a.json:
+        print(json.dumps(c, indent=1))
+        return 0
+    if not c:
+        print("no candidates found (no git repos under ~ up to depth %d, no Claude history)" % a.depth)
+        return 0
+    more = len(c) - a.top if a.top and len(c) > a.top else 0
+    for e in c[:a.top or None]:
+        src = "+".join(e["sources"]) + (" (AgentLord itself: only if you really work here)" if e["agentlord"] else "")
+        print("%-50s %-28s %s" % (_home(e["path"]), src, _badges(e)))
+    if more:
+        print("... %d more (--top 0 lists all)" % more)
+    print("Offer the most likely ones with AskUserQuestion (multiSelect, max 4 options; Other = a typed path).")
+
+
+def cmd_claude_dirs(a):
+    w = _workdirs()
+    folders = [os.path.expanduser(f) for f in a.folder or []]
+    for d in w.config_dirs():
+        ok, how = w.logged_in(d, fresh=True)
+        hist = ["%s: %d" % (_home(f), w.info(f, d)["sessions"]) for f in folders]
+        cur = " (this session)" if os.path.normpath(os.environ.get("CLAUDE_CONFIG_DIR") or
+                                                    os.path.expanduser("~/.claude")) == d else ""
+        print("%-34s %-14s %s%s" % (_home(d) + cur, "logged in" if ok else "NOT logged in",
+                                    ("past sessions " + ", ".join(hist)) if hist else how, ""))
+
+
+def _need_folder(p):
+    p = os.path.abspath(os.path.expanduser(p))
+    if not os.path.isdir(p):
+        print("no such folder:", p, "(create it with: setup.py folder <path>)")
+        return None
+    return p
+
+
+def _remember_dir(d):
+    """A route's config folder also goes into owner.json claude_config_dirs, so the login check covers it."""
+    if not d or not os.path.exists(os.path.join(CONF, "owner.json")):
+        return
+    o = _user("owner")
+    ds = [os.path.expanduser(x) for x in o.get("claude_config_dirs") or []]
+    if os.path.expanduser(d) not in ds:
+        o["claude_config_dirs"] = (ds or [os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")]) + \
+            [os.path.expanduser(d)]
+        _write("owner", o)
+
+
+def cmd_workdir(a):
+    w = _workdirs()
+    d = w.load()
+    cdir = os.path.normpath(os.path.expanduser(a.config_dir)) if a.config_dir else ""
+    if cdir and not os.path.isdir(cdir):
+        print("no such Claude config folder:", cdir)
+        return 1
+    if a.what == "show":
+        df = d["default"]
+        print("default: %s%s" % (_home(df["cwd"]) if df.get("cwd") else "(not set: the workspace folder)",
+                                 ("  config " + _home(df["config_dir"])) if df.get("config_dir") else ""))
+        for i, r in enumerate(d["routes"], 1):
+            print("%d. %-40s -> %s%s   [%s]" % (i, w.who_label(r), _home(w._x(r["cwd"])),
+                                               ("  config " + _home(r["config_dir"])) if r.get("config_dir") else "",
+                                               _badges(w.info(r["cwd"], r.get("config_dir")))))
+        print("file: config/workdirs.json")
+        return 0
+    if a.what == "remove":
+        ok, msg = w.remove(int(a.path) - 1 if (a.path or "").isdigit() else -999)
+        print(msg)
+        return 0 if ok else 1
+    p = _need_folder(a.path or "")
+    if not p:
+        return 1
+    entry = {"cwd": _home(p)}
+    if cdir:
+        entry["config_dir"] = _home(cdir)
+    if a.what == "default":
+        d["default"] = entry
+    else:
+        for k, v in (("person", a.person), ("workspace", a.group), ("space", a.space), ("keywords", a.keyword)):
+            if v:
+                entry[k] = v if k == "keywords" else (v[0] if len(v) == 1 else v)
+        if not any(entry.get(k) for k in w.KINDS):
+            print("a route needs --person, --group, --space or --keyword (for everyone else use: workdir default)")
+            return 1
+        if a.label:
+            entry["label"] = a.label
+        d["routes"].append(entry)
+    w.save(d)
+    _remember_dir(cdir)
+    i = w.info(p, cdir or None)
+    print("wrote config/workdirs.json: %s -> %s [%s]" % ("everyone else" if a.what == "default" else w.who_label(entry),
+                                                         _home(p), _badges(i)))
+    if p == w._x(ROOT):
+        print("note: that is the AgentLord folder itself; workers will run here")
+    try:
+        import claude_trust
+        print(claude_trust.ensure_trusted(p, cdir or None)[1])
+    except Exception:
+        pass
+
+
 def cmd_telegram_pair(a):
     import secrets as _s
     code = "pair-" + _s.token_hex(3)
@@ -443,6 +578,22 @@ def main():
     x.add_argument("--rules")
     x = sp.add_parser("reply-style")
     x.add_argument("what", choices=["keep", "show"])
+    x = sp.add_parser("projects")
+    x.add_argument("--depth", type=int, default=3)
+    x.add_argument("--top", type=int, default=15)
+    x.add_argument("--json", action="store_true")
+    x = sp.add_parser("claude-dirs")
+    x.add_argument("--folder", action="append")
+    x = sp.add_parser("workdir")
+    x.add_argument("what", choices=["show", "default", "add", "remove"])
+    x.add_argument("path", nargs="?")
+    x.add_argument("--config-dir")
+    x.add_argument("--person", action="append")
+    x.add_argument("--group", action="append", choices=["work", "client", "me"],
+                   help="workspace: work = Google Chat, client = Teams, me = your own tasks")
+    x.add_argument("--space", action="append")
+    x.add_argument("--keyword", action="append")
+    x.add_argument("--label")
     sp.add_parser("telegram-pair")
     x = sp.add_parser("folder")
     x.add_argument("path")

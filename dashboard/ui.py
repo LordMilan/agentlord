@@ -22,6 +22,8 @@ import themes
 import ui2
 import brand
 import safetyui  # Settings > Safety
+import workdirsui  # Settings > Projects (where workers start)
+import claudecfg  # Configure-with-Claude prompts
 
 TITLE = "AgentLord"
 
@@ -313,7 +315,7 @@ BODY = r"""
     @@BRANDBAR@@
     <div class="pg-h"><h1>Settings</h1><span class="pill" id="hostpill" title="Which computer runs the bots"><span class="dot"></span>&mdash;</span><span class="stamp" id="stamp"></span></div>
     <div class="subtabs" role="tablist">
-      <button role="tab" data-sub="bots">Bots</button><button role="tab" data-sub="conn">Connections</button><button role="tab" data-sub="groups">Groups</button><button role="tab" data-sub="lease">Active computer</button><button role="tab" data-sub="sched">Scheduled</button><button role="tab" data-sub="know">Knowledge</button><button role="tab" data-sub="notif">Notifications</button><button role="tab" data-sub="replies">Chat replies</button><button role="tab" data-sub="keys">Look &amp; keys</button><button role="tab" data-sub="safety">Safety</button><button role="tab" data-sub="logs">Logs</button><button role="tab" data-sub="about">About</button>
+      <button role="tab" data-sub="bots">Bots</button><button role="tab" data-sub="conn">Connections</button><button role="tab" data-sub="groups">Groups</button><button role="tab" data-sub="lease">Active computer</button><button role="tab" data-sub="sched">Scheduled</button><button role="tab" data-sub="know">Knowledge</button><button role="tab" data-sub="notif">Notifications</button><button role="tab" data-sub="replies">Chat replies</button><button role="tab" data-sub="keys">Look &amp; keys</button><button role="tab" data-sub="workdirs">Projects</button><button role="tab" data-sub="safety">Safety</button><button role="tab" data-sub="logs">Logs</button><button role="tab" data-sub="about">About</button>
     </div>
     <div class="subp" data-sub="bots">
       <div class="tiles" id="tiles"></div>
@@ -450,6 +452,7 @@ BODY = r"""
           <span class="sp"></span><label class="row">enabled <button class="sw" id="qsw" role="switch" aria-label="Night pause enabled"></button></label></div>
       </div>
     </div>
+    <div class="subp" data-sub="workdirs">@@WDHTML@@</div>
     <div class="subp" data-sub="safety">@@SAFETYHTML@@</div>
     <div class="subp" data-sub="logs">
       <div class="panel">
@@ -590,7 +593,7 @@ function go(v,keepChat){
   if(back){clFilter='all';}
   if(v==='needs'){sec='chats';clFilter='needs';}
   else if(v==='chats'){sec='chats';if(clFilter==='needs')clFilter='all';}
-  else if(['bots','conn','groups','lease','sched','know','notif','replies','safety','logs','keys','about'].includes(v)){sec='settings';sub=v;}
+  else if(['bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','logs','keys','about'].includes(v)){sec='settings';sub=v;}
   else if(v==='settings'){sec='settings';}
   else sec=v;
   view=sec==='settings'?sub:sec;
@@ -615,6 +618,7 @@ function go(v,keepChat){
   if(sec==='settings'&&sub==='sched')schedLoad();
   if(sec==='settings'&&sub==='know')knowLoad();
   if(sec==='settings'&&sub==='safety')safetyLoad();
+  if(sec==='settings'&&sub==='workdirs')workdirsLoad();
   if(typeof homeVis==='function')homeVis(sec==='home');
   if(typeof mvShow==='function')mvShow(sec==='multi');
 }
@@ -625,6 +629,8 @@ function setBadge(id,txt,red){const b=$(id);if(!b)return;b.textContent=txt==null
 @@ACTJS@@
 @@CHATJS@@
 @@SAFETYJS@@
+@@CLAUDECFGJS@@
+@@WDJS@@
 /* New task: a request file that chat-orders picks up on the active host; the new chat opens at once */
 $('ntText').oninput=()=>{$('ntCount').textContent=$('ntText').value.length+' / 8000';};
 $('ntText').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('ntGo').click();}};
@@ -1027,7 +1033,7 @@ async function refresh(){
   catch(e){if(first)$('bots').innerHTML='<div class="cdesc">Offline: '+esc(''+e)+'</div>';else toast(''+e);}
 }
 $('refreshBtn').onclick=()=>{refresh();loadActivity();};
-(function(){const h=(location.hash||'#home').slice(1).split('/')[0];go(PANE?'chats':['home','chats','needs','new','settings','bots','conn','groups','lease','sched','know','notif','replies','safety','logs','keys','about','multi'].includes(h)?h:'home',true);})();
+(function(){const h=(location.hash||'#home').slice(1).split('/')[0];go(PANE?'chats':['home','chats','needs','new','settings','bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','logs','keys','about','multi'].includes(h)?h:'home',true);})();
 if(!PANE){  // a multiview pane gets its activity from the parent page and needs no status (multiview.py)
 refresh(); loadActivity(); setTimeout(()=>loadGroups(),1500);
 // 30 s, only while the page is visible; catch up at once when it becomes visible again
@@ -1259,7 +1265,8 @@ def page(host, head_extra=""):
     _bv = {"@@BR_T@@": html.escape(_b["title"], quote=True), "@@BR_S@@": html.escape(_b["sub"], quote=True), "@@BR_A@@": html.escape(_b["short"], quote=True)}
     body = BODY.replace("@@HOMEHTML@@", home.HTML.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
         .replace("@@OPTJS@@", _opt_js()).replace("@@SINGLE@@", "1" if single else "").replace("@@HOSTNAME@@", html.escape(_socket.gethostname(), quote=True)) \
-        .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS)
+        .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS) \
+        .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS).replace("@@CLAUDECFGJS@@", claudecfg.js())
     bar = ('<div class="brandbar" data-go="home" role="button" tabindex="0" title="Home: @@TITLE@@">' + BRAND_MARK.replace("@@ID@@", "bm-%s") +
            '<span class="bword">' + _bw + '</span>'
            '<span class="hosttag"><span class="hd"></span>@@HOSTLABEL@@</span></div>')
@@ -1288,7 +1295,7 @@ def page(host, head_extra=""):
             + head_extra +
             '<title>%s &middot; %s</title>\n<style>' % (html.escape(TITLE), label)
             + CSS + activity.CSS + CSS_AFTER + chatui.CSS + MS_CSS + BRAND_CSS + GROUPS_CSS + '</style>\n<style id="skNeon">' + _nskin
-            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
+            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
 
 
 # overrides for activity.CSS (it is included after CSS): readable card text, hierarchy, big tap targets

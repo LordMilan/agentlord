@@ -59,7 +59,9 @@ You are installing AgentLord for the person in front of you. Work in this reposi
   heredocs, no `;` / `&&` chains, no inline `python3 -c` scripts. Claude Code stops and asks the person about every
   one of those. Use `python3 scripts/setup.py <step>` for the config files and lookups below, and the Write tool for
   any other config file. This folder's `.claude/settings.json` already allows these helper commands, so they run
-  without a prompt. Do not look into other folders or other installs on this computer.
+  without a prompt. Do not look into other folders or other installs on this computer yourself: the one exception
+  is `python3 scripts/setup.py projects` / `claude-dirs` in the "Your projects" round, which list folder names,
+  badges and login state only (they never read file contents or credentials).
 - **Explain each step in one or two plain sentences**, then do it. After each part, verify it (commands below) and
   say what worked.
 - **Ask before** installing system packages (`sudo apt ...`), creating systemd units, or anything that touches files
@@ -101,6 +103,40 @@ Folder trust: Claude asks "Do you trust the files in this folder?" the first tim
 started by a bot has nobody to answer it. AgentLord marks each worker's own folder trusted (in the Claude config
 that worker uses) right before starting it, locally and on the remote machine, so nothing to do here. To pre-trust
 a folder by hand: `python3 core/claude_trust.py <folder> [claude-config-folder]`.
+
+### Round 1b: your projects (where workers start)
+
+A worker is a Claude Code session. Started in the person's real project folder, with the Claude config folder they
+normally use, it gets that project's `CLAUDE.md`, its memory (`<config>/projects/<encoded-folder>/memory`) and its
+earlier sessions (`claude --resume` / `--continue` work there). Started anywhere else it knows none of that. Say this
+in one sentence, then:
+
+1. Run `python3 scripts/setup.py projects` (read-only). It lists candidate folders: git repos under the home folder
+   (up to 3 levels), folders that already have Claude history in any config folder, and the folder you were started
+   from, each with badges (`CLAUDE.md`, `memory N`, `N past sessions`), most-used first. The AgentLord folder itself
+   is marked: never suggest it unless they say they work in it.
+2. Ask **"Which folders do you really work in?"** with AskUserQuestion, **multiSelect**, the 3-4 most likely folders
+   from that list as options (path as the label, the badges as the description); the built-in Other answer takes a
+   typed path (more than 4: ask again with the next ones). Expand `~`; a path that does not exist: ask again.
+3. Run `python3 scripts/setup.py claude-dirs --folder <path> [--folder <path> ...]` for the chosen folders. It lists
+   every Claude config folder (`CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude-*`), whether it is logged in (via
+   `claude auth status --json`, no tokens spent) and how many past sessions each chosen folder has in it. Ask
+   **"Which Claude config folder do you normally use for this work?"** (single select; options = the logged-in
+   folders, the one with the most history for their folders first and marked Recommended). If they use different
+   folders for different projects, ask per folder.
+4. Ask **"Where should a task start when nothing more specific matches?"** (single select: their chosen folders, plus
+   "My home folder"). Write it: `python3 scripts/setup.py workdir default <path> --config-dir <folder>`.
+5. With more than one folder, ask **who or what goes where** (later, once people/spaces are known in Round 3/4, come
+   back to this): per folder one of a person, a group (work = Google Chat, client = Teams, me = your own tasks), a
+   space or chat id, or keywords in the ask. One command per route:
+   `python3 scripts/setup.py workdir add <path> --person <key> | --group work|client|me | --space <id> | --keyword <word>
+   [--label "<short name>"] [--config-dir <folder>]`. `python3 scripts/setup.py workdir show` prints the map with the
+   badges; show it to them. The route's config folder is added to `config/owner.json` so the login check covers it,
+   and each folder is marked trusted in that config folder (no "Do you trust this folder?" prompt for workers).
+
+Everything lands in `config/workdirs.json` (gitignored, this computer only). Order of matching: person, space,
+keyword, group, then the default; a folder that disappears is skipped (never the AgentLord folder as a fallback).
+Changed later in the dashboard: Settings > Projects ("Change it with Claude").
 
 ### Round 2: where your team's asks come from (multiSelect)
 
@@ -201,8 +237,12 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 ### Round 4: workspaces, rules and safety
 
 1. One workspace per connector by default (work = Google Chat, client = Teams). Ask if they want different names.
-2. For each workspace: working folder for workers (create it with `python3 scripts/setup.py folder <path>`), and 3-6 rules in plain words (e.g. "ask me before any production
-   change", "never delete data", "reply in the asker's thread"). Write `config/workspaces.json` + `config/rules/<ws>.md`.
+2. For each workspace: 3-6 rules in plain words (e.g. "ask me before any production change", "never delete data",
+   "reply in the asker's thread"). Write `config/workspaces.json` + `config/rules/<ws>.md`. Where its workers start
+   comes from the "Your projects" round (`config/workdirs.json`); now that the people and spaces are known, add the
+   routes from Round 1b step 5 (`setup.py workdir add ... --person <key>` / `--space <id>` / `--group client`). The
+   workspace `cwd` is only the fallback when no workdir matches (a new empty folder:
+   `python3 scripts/setup.py folder <path>`).
 3. **Reply style** for what workers write in Google Chat / Teams as them. Show it with
    `python3 scripts/setup.py reply-style show` (short, first person, 1-3 lines per point, Chat formatting only, bare
    URLs, "about" instead of "~", one clear question when something is needed, same thread, English). Ask: **keep the
@@ -253,7 +293,8 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 4. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits; it
    only looks at files git would commit, so their own gitignored config never counts) and `git status` (no tracked
    file changed).
-5. Summary table: connector, alias, where tasks run, safety mode, what is not set up and where to add it later.
+5. Summary table: connector, alias, where tasks run (`python3 scripts/setup.py workdir show`: folder and Claude config
+   folder per person / group), safety mode, what is not set up and where to add it later.
 6. Tell them in one line: "More bots can be set up later from Settings > Bots with **Set up with Claude**" (Alarm
    Triage, Push notifications, and the two-computer bots). Each opens a chat where Claude explains the bot, asks what
    it needs, installs it and ends with `python3 core/needed.py optional-on <id>`.

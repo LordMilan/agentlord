@@ -34,6 +34,7 @@ import safety  # worker permission mode / sandbox / hard limits (core/safety.py)
 import access  # the allowlist + per-person level and rules (core/access.py)
 import claude_login  # is the worker's Claude config dir logged in? (core/claude_login.py)
 import replystyle  # default reply style for Chat / Teams workers (core/replystyle.py)
+import workdirs  # where workers run: project folder + Claude config folder (core/workdirs.py)
 
 SPACES = dict(people.section("chat_orders")["spaces"])  # space -> name (people.json)
 SENDERS = {people.user(k): people.name(k) for k in people.section("chat_orders")["senders"]}
@@ -300,10 +301,27 @@ def mentions_owner(m):
                for a in m.get("annotations", []))
 
 
-def start_worker(name, account=ACCOUNT, profile="teammate", level=None):
+def workdir_for(who, space="", text="", ws="work"):
+    """(cwd, account) for a new worker (core/workdirs.py: the person's project folder and Claude config folder).
+    account = the route's config folder (a path) or None (= the normal choice, live_account)."""
+    try:
+        r = workdirs.resolve(who=who, workspace=ws, space=space, text=text)
+    except Exception as e:
+        log("workdirs failed, using the workspace folder:", e)
+        return CWD, None
+    for s in r.get("skipped") or []:
+        log("workdirs:", s)
+    log("workdir for", who, "->", r["cwd"], "(%s)" % r["why"], r.get("config_dir") or "")
+    return r["cwd"], r.get("config_dir")
+
+
+def start_worker(name, account=ACCOUNT, profile="teammate", level=None, cwd=None):
     """profile (core/safety.py): "owner" for tasks the owner starts from the dashboard, else "teammate".
     level (core/access.py) = the asking person's level: it can only make the permission mode stricter.
+    cwd = the folder the worker starts in (core/workdirs.py; default: the work workspace's folder). account may be
+    an account id or a Claude config folder path.
     Returns None, or an error text (also when the Claude config dir has no login: then nothing starts)."""
+    cwd = cwd or CWD
     script = os.path.join(bridge.DIR, f"run-{name}.sh")
     # a fixed session id, recorded so the dashboards find this worker's transcript (chat view)
     sid = str(uuid.uuid4())
@@ -319,16 +337,16 @@ def start_worker(name, account=ACCOUNT, profile="teammate", level=None):
         d = os.path.join(bridge.DIR, "orders")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, f"{name}-session.json"), "w") as f:
-            json.dump({"session_id": sid, "config_dir": cdir, "cwd": CWD, "started": int(time.time()),
+            json.dump({"session_id": sid, "config_dir": cdir, "cwd": cwd, "started": int(time.time()),
                        "profile": profile, "level": level or "", "permission": prof["permission"],
                        "safety": safety.summary(profile, prof)}, f)
     except OSError:
         pass
     # worker safety (Settings > Safety): permission mode / sandbox / hard limits of the profile
-    line = safety.launch_line(profile, CWD, cdir, extra=["--session-id", sid], claude="claude", prof=prof)
+    line = safety.launch_line(profile, cwd, cdir, extra=["--session-id", sid], claude="claude", prof=prof)
     with open(script, "w") as f:
         f.write("#!/bin/bash -l\n"
-                f"cd {shlex.quote(CWD)}\n"
+                f"cd {shlex.quote(cwd)}\n"
                 f"{claude_login.env_line(cdir)}\n"
                 f". {shlex.quote(os.path.join(bridge.DIR, 'scripts', 'claude-env.sh'))}\n"
                 f"export AGENT_PROFILE={profile} AGENT_SESSION={name}\n"
@@ -441,12 +459,13 @@ def handle(state, space, key, sender, text, thread):
     name = time.strftime("ORDER-%H%M")
     while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
         name += "x"
-    acct = live_account(sender)
+    wcwd, wacct = workdir_for(sender, space, text)  # the person's project folder + Claude config folder (workdirs.json)
+    acct = wacct or live_account(sender)
     if not acct:  # nothing is posted to the asker; the dashboard shows "Needs you: Claude is not logged in"
         warn_once("login", f"chat-orders: Claude is not logged in, {sender}'s ask is waiting. "
                            + claude_login.hint(config.claude_dir(ACCOUNT)), 900)
         raise RuntimeError("no Claude login")  # keeps the Chat cursor, so it is retried
-    err = start_worker(name, acct, level=access.level("work", sender))
+    err = start_worker(name, acct, level=access.level("work", sender), cwd=wcwd)
     if err:
         bridge.send(tg, f"chat-orders: could not start a worker for {sender}'s ask: {err}")
         raise RuntimeError(err)
@@ -575,12 +594,13 @@ def start_owner_worker(state, req):
         name = time.strftime("ORDER-%H%M")
     while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
         name += "x"
-    acct = live_account(config.owner_name())
+    wcwd, wacct = workdir_for(config.owner_name(), "", text, ws="me")
+    acct = wacct or live_account(config.owner_name())
     if not acct:
         warn_once("login", "chat-orders: Claude is not logged in; your dashboard task is waiting. "
                            + claude_login.hint(config.claude_dir(ACCOUNT)), 900)
         raise NoLogin()
-    err = start_worker(name, acct, profile="owner")  # the owner's own dashboard task
+    err = start_worker(name, acct, profile="owner", cwd=wcwd)  # the owner's own dashboard task
     if err:
         raise RuntimeError(err)
     ctx = req.get("context") or {}
