@@ -144,6 +144,10 @@ For each chosen connector run its round below.
 4. Which people / group chats should become tasks? (list recent chats with msteams, multiSelect), alias (e.g. CLIENT),
    check interval (default 60 s). Only these people reach a worker; in a group chat everyone else is ignored, so
    give each person their Teams email (and the exact display name) in `workspaces.client.people`.
+5. **Their own notes chat** (the Teams chat with themselves, id `48:notes`): offer it as a way to give Claude their
+   OWN tasks from Teams. Set `"notes_chat": "48:notes"` under `connections.teams` in `config/connections.json`. Only
+   their own messages that start with `cc ` become tasks (session `<prefix>notes`, owner safety profile); the answer is
+   posted back into that chat. Other notes they write there are left alone. Works with no teammates listed.
 
 ### Round 3c: Telegram
 
@@ -182,8 +186,9 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 1. Start the dashboard (`python3 dashboard/laptop_server.py`, or the services) and open http://localhost:8899.
 2. Check `/api/status` and Settings > Connections: every chosen connector shows Connected; Remote machine "Test
    connection" passes.
-3. Send one test ask through each connector (ask them to send "hello" from Chat/Teams) and show the worker appearing
-   under Chats.
+3. Send one test ask through each connector and show the worker appearing under Chats: from a teammate ("hello"),
+   or from themselves with `cc what is 2+2?` in the Google Chat notes space / the Teams notes chat (the answer comes
+   back in the same place).
 4. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits) and
    `git status` (no tracked file changed).
 5. Summary table: connector, alias, where tasks run, safety mode, what is not set up and where to add it later.
