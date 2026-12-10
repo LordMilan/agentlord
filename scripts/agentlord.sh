@@ -21,22 +21,29 @@ fi
 [ -z "${DASH_PORT:-}" ] && [ -f "$ROOT/run/dash-port" ] && DASH_PORT=$(cat "$ROOT/run/dash-port")
 [ -n "${DASH_PORT:-}" ] && export DASH_PORT
 
-wanted() {  # name script, one per line: the dashboard + the bots of the connectors that are on
+wanted() {  # name script, one per line: the dashboard + the bots of the connectors that are on, minus Not needed
   echo "dashboard dashboard/laptop_server.py"
   python3 - <<'PY'
 import sys
 sys.path.insert(0, "core")
 import conns
+try:
+    import needed
+    off = needed.off
+except Exception:
+    off = lambda _n: False
 on = {k for k, v in conns.all().items() if v.get("enabled")}
+want = []
 if "gchat" in on:
-    print("gchat-bridge bots/gchat_bridge.py")
-    print("chat-orders bots/chat_orders.py")
+    want += [("gchat-bridge", "bots/gchat_bridge.py"), ("chat-orders", "bots/chat_orders.py")]
 if "teams" in on:
-    print("teams-requests bots/teams_mediator.py")
-    print("teams-keeper bots/teams_keeper.py")
+    want += [("teams-requests", "bots/teams_mediator.py"), ("teams-keeper", "bots/teams_keeper.py")]
 if "telegram" in on:
-    print("telegram bots/telegram_bridge.py")
-print("scheduler bots/scheduler.py")
+    want += [("telegram", "bots/telegram_bridge.py")]
+want += [("scheduler", "bots/scheduler.py")]
+for name, script in want:
+    if not off(name):  # marked Not needed (core/needed.py): never started, e.g. a Teams login keeper run elsewhere
+        print(name, script)
 PY
 }
 
