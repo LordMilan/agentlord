@@ -252,7 +252,7 @@ ICONS = {
 }
 
 BODY = r"""
-<body data-host="@@HOST@@">
+<body data-host="@@HOST@@" data-single="@@SINGLE@@" data-hostname="@@HOSTNAME@@">
 <div class="ms" id="ms">
 <nav class="rail" aria-label="Sections">
   <div class="rlogo" data-go="home" role="button" tabindex="0" title="Home: @@TITLE@@ (@@HOSTLABEL@@)" aria-label="Home">@@MARK_rail@@</div>
@@ -490,6 +490,12 @@ BODY = r"""
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 const HOST=document.body.dataset.host, OTHER=HOST==='laptop'?'phone':'laptop';
+@@OPTJS@@
+/* single-computer install (no phone peer, or the phone marked Not needed): nothing about the lease / the other host is
+   shown; the host is "This computer" (hostname in tooltips) and nothing is ever "standby" */
+const SINGLE=document.body.dataset.single==='1', HOSTNAME=document.body.dataset.hostname||'';
+if(SINGLE)document.body.classList.add('single');
+function hostName(h){return SINGLE?'This computer':(h||HOST);}
 const Q=new URLSearchParams(location.search), T=Q.get('t')||'';
 /* 2026-12-07 multiview: ?pane=<id> = this page inside a multiview iframe (only the chat panel); mvOn = the grid is shown */
 const PANE=Q.get('pane')||''; if(PANE)document.body.classList.add('pane');
@@ -505,7 +511,7 @@ const BOT_NAMES={
   // [label, what it does (1-2 plain sentences), group, connects (sources -> targets)]
   'chat-orders':['Team Requests',"Watches the Google Chat DMs and spaces in people.json; turns each teammate ask into an ORDER worker (Claude) on the active computer and tracks it on the board.",'work','Google Chat (DMs, spaces, @mentions, PR links) → ORDER workers → replies in the same thread'],
   'alert-watcher':['Alarm Triage',"Reads alarm cards posted in Chat, has Claude look into each one and posts a short verdict (urgent or not, and why).",'work','Chat alarm spaces → verdict in the alarm thread'],
-  'teams-mediator':['Teams Requests',"Reads teammates' Microsoft Teams chats, hands each ask to that person's Claude session (local or on the remote executor; their permission switches apply) and posts the replies back in Teams as you. Questions for you go to Telegram and Needs you.",'client','Microsoft Teams (DMs, group chats) → Claude worker → Teams'],
+  'teams-mediator':['Teams Requests',"Reads teammates' Microsoft Teams chats, hands each ask to that person's Claude session (on this computer by default, or on a remote machine if you set one up; their permission switches apply) and posts the replies back in Teams as you. Questions for you go to Telegram and Needs you.",'client','Microsoft Teams (DMs, group chats) → Claude worker → Teams'],
   'teams-keeper':['Teams Login Keeper',"Keeps the Microsoft Teams login signed in (msteams CLI). When Microsoft wants a real sign-in it opens the sign-in page and sends you the Authenticator number on Telegram and in Needs you.",'client','Microsoft Teams login → Telegram + Needs you'],
   'telegram':['Telegram Remote',"Your main Telegram bot: talk to the Claude sessions, see screens, send keys, switch the active computer.",'core','Telegram (your chat) ↔ Claude sessions (named sessions, ORDER-*)'],
   'gchat-bridge':['Notes → Claude',"Messages you write in your own Chat notes space that start with \"cc \" or \"/\" are handed to a Claude session, and its answer is posted back.",'core','Google Chat notes space → Claude session → notes space'],
@@ -523,7 +529,7 @@ const BOT_ALIAS={'bot-chat-orders':'chat-orders','bot-gchat':'gchat-bridge','bot
   'bot-telegram':'telegram','telegram-bridge':'telegram','bridge':'telegram','bot-dashboard':'dashboard',
   'bot-tmux':'bot-tmux'};
 const BOT_GROUPS=[['work',CONN_ALIAS.gchat||'Work','Team work from Google Chat: teammates\' asks become workers, alarms get triaged.'],
-  ['client',CONN_ALIAS.teams||'Client','Client work from Microsoft Teams: each person gets a worker, locally or on the remote executor.'],
+  ['client',CONN_ALIAS.teams||'Client','Client work from Teams: each person gets a worker, on this computer (or a remote machine if you set one up).'],
   ['core','Core','Shared plumbing for both groups: your remote controls, the host lease, sessions, logins and this dashboard.']];
 function botInfo(id){
   id=(id||'')+''; let k=id.replace(/\.(py|service|log)$/,'');
@@ -542,7 +548,7 @@ function botGroupsHtml(rows){
       srv=r.filter(b=>b.role==='serving').length,sb=r.filter(b=>b.role==='idling'||b.role==='standby').length,bad=r.filter(b=>b.bad).length;
     return '<section class="bgrp g-'+k+'"><div class="bgrp-h"><span class="bgrp-n">'+lab+'</span><span class="bgrp-d">'+esc(ds)+'</span><span class="sp"></span>'+
       '<span class="bgrp-c" title="units running / total">'+on+'/'+r.length+' on</span>'+(srv?'<span class="bgrp-c run">'+srv+' serving</span>':'')+
-      (sb?'<span class="bgrp-c">'+sb+' standby</span>':'')+(bad?'<span class="bgrp-c bad">'+bad+' failed</span>':'')+'</div>'+botTable(r)+'</section>';}).join('');
+      (sb?'<span class="bgrp-c">'+sb+(SINGLE?' idle':' standby')+'</span>':'')+(bad?'<span class="bgrp-c bad">'+bad+' failed</span>':'')+'</div>'+botTable(r)+'</section>';}).join('');
 }
 function botLabel(id){const b=botInfo(id);return b?b.label:(id||'');}
 function botDesc(id){const b=botInfo(id);return b?b.desc:'';}
@@ -674,6 +680,9 @@ async function makeActive(h){
   try{const j=await post({action:LEASE_ACT[h]});toast(j.msg||(j.ok?'ok':'failed'));}catch(e){toast(''+e);}
   refresh();
 }
+if(SINGLE){const lp=$('lease');lp.innerHTML='<div class="vhead"><h2>Single computer</h2><span class="sp"></span><span class="pill run"><span class="dot"></span>This computer</span></div>'+
+  '<p class="desc">Nothing to switch: every bot runs on this computer'+(HOSTNAME?' (<code>'+esc(HOSTNAME)+'</code>)':'')+'. A second computer (the optional phone module) is not set up.</p>'+
+  '<div style="display:none"><span id="lpill"></span><span id="leasedesc"></span><span id="lmetrics"></span><button id="takeBtn"></button><button id="releaseBtn"></button><span id="ljob"></span><input type="checkbox" id="autoTake"><button id="hLaptop"></button><button id="hPhone"></button><pre id="ltext"></pre></div>';}
 $('takeBtn').textContent='Make '+HOST+' active'; $('releaseBtn').textContent='Make '+OTHER+' active';
 $('takeBtn').className='btn primary'; $('releaseBtn').className='btn';
 $('takeBtn').onclick=()=>makeActive(HOST); $('releaseBtn').onclick=()=>makeActive(OTHER);
@@ -684,6 +693,10 @@ $('autoTake').onchange=async e=>{const on=e.target.checked;
   try{const j=await post({action:'auto_take',on:on});toast(j.msg||(j.ok?'saved':'failed'));if(!j.ok)e.target.checked=!on;}
   catch(err){toast(''+err);e.target.checked=!on;}};
 function renderLease(L){
+  if(SINGLE){
+    $('hostpill').className='pill run'; $('hostpill').innerHTML='<span class="dot"></span>This computer';
+    $('hostpill').title='Single computer'+(HOSTNAME?' ('+HOSTNAME+')':'')+': every bot runs here';
+    return;}
   const n=leaseNorm(L), a=n.active, j=n.job||{};
   if(L&&L.auto_take_weekdays!=null&&document.activeElement!==$('autoTake'))$('autoTake').checked=!!L.auto_take_weekdays;
   const cls=a===HOST?'run':'idle';
@@ -715,11 +728,11 @@ function botsNorm(d){
 }
 /* 2026-12-10: a stopped bot with a quiet reason (Not needed / its connector Not set up / no service unit here) is
    grey, never red, and left out of every "not running" / Needs attention count. */
-const Q_LAB={not_needed:'not needed',not_set_up:'not set up',not_installed:'not installed'};
+const Q_LAB={not_needed:'not needed',not_set_up:'not set up',not_installed:'not installed',optional:'Optional · off'};
 function bQuiet(b){return !!(b&&b.q&&!b.running);}
 function nnKey(n){n=(n||'')+'';return {'teams-requests':'teams-mediator','bot-teams-requests':'teams-mediator','telegram-bridge':'telegram'}[n]||BOT_ALIAS[n]||n;}
 function roleChip(r){if(!r)return '';const c={serving:'run',idling:'idle',standby:'idle',down:'',unknown:'bad'}[r];
-  return '<span class="chip '+(c||'')+'">'+esc(r==='idling'?'standby':r)+'</span>';}
+  return '<span class="chip '+(c||'')+'">'+esc(r==='idling'||r==='standby'?(SINGLE?'idle':'standby'):r)+'</span>';}
 function botRow(b,endWord){
   const acts=(b.ctl?'<button class="btn sm" data-a="start" '+(b.running?'disabled':'')+' title="Start">'+BI.play+'Start</button>'+
     '<button class="btn sm danger" data-a="stop" '+(b.running?'':'disabled')+' title="Stop">'+BI.stop+(endWord||'Stop')+'</button>'+
@@ -738,7 +751,7 @@ function botRow(b,endWord){
 /* per-host status: lease-gated bots serve on the active computer and stand by on the other; the rest run on both */
 function hostLine(b){
   const act=(typeof hxS==='function'&&(hxS()||{}).active)||'', other=HOST==='laptop'?'phone':'laptop';
-  const me=b.bad?'failed':bQuiet(b)?Q_LAB[b.q]:!b.running?'off':b.role==='serving'?'serving':b.role==='idling'||b.role==='standby'?'standby':b.inside?'in '+b.inside:'running';
+  const me=b.bad?'failed':bQuiet(b)?Q_LAB[b.q]:!b.running?'off':b.role==='serving'?'serving':b.role==='idling'||b.role==='standby'?(SINGLE?'idle':'standby'):b.inside?'in '+b.inside:'running';
   const gated=b.role==='serving'||b.role==='idling'||b.role==='standby';
   const ot=gated?(act===other?'serving':'standby'):b.inside?'in '+b.inside:b.onboth?'running (own copy)':'';
   const ch=(h,v)=>'<span class="hchip '+(/serving|running|in /.test(v)?'run':v==='failed'?'bad':'')+'">'+h+': '+esc(v)+'</span>';
@@ -773,7 +786,7 @@ function bcStatus(b){
   if(b.bad)return ['bad','failed'];
   if(!b.running)return ['off',b.offb?'kept off':'stopped'];
   if(b.role==='serving')return ['run','serving'];
-  if(b.role==='idling'||b.role==='standby')return ['idle','standby'];
+  if(b.role==='idling'||b.role==='standby')return ['idle',SINGLE?'idle':'standby'];
   if(b.inside)return ['run','inside '+b.inside];
   return ['run','running'];
 }
@@ -789,11 +802,19 @@ function bcActs(b,endWord){
   let h='';
   const nk=nnKey(b.name), canNN=NN_BOTS.includes(nk);
   if(b.q==='not_needed')return '<button type="button" class="btn sm go" data-nn="'+esc(nk)+'" data-on="1" title="Mark it needed again and start it">Enable</button>'+(b.log?ib('log',' ghost',BI.log,'Logs'):'');
+  if(b.q==='optional')return '<button type="button" class="btn sm primary" data-opt="'+esc(optKey(b.name))+'" title="Claude explains it, asks what it needs, then installs and starts it">Set up with Claude</button>';
   if(b.ctl&&!bQuiet(b))h+=ib('restart','',BI.restart,'Restart')+(b.running?ib('stop',' danger',BI.stop,endWord||'Stop'):ib('start',' go',BI.play,'Start'));
   if(canNN&&!b.running)h+='<button type="button" class="btn sm ghost" data-nn="'+esc(nk)+'" data-on="0" title="Stops it for good and never shows it as a problem; Enable undoes it">Not needed</button>';
   if(b.log)h+=ib('log',' ghost',BI.log,'Logs');
   return h;
 }
+/* optional bots (core/needed.py OPTIONAL): off on a first setup, "Set up with Claude" opens a chat that installs one */
+function optKey(n){const k=BOT_ALIAS[n]||n;return k==='bot-alert'?'alert-watcher':k;}
+async function optSetup(btn,k){const o=OPT_BOTS[k];if(!o)return;btn.disabled=true;btn.textContent='Starting\u2026';
+  try{const j=await post({action:'worker_request',label:'Set up: '+(botLabel(k)||k),text:o.prompt});
+    if(j.ok&&j.name){toast('Started');chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
+  catch(e){toast(''+e);} btn.disabled=false;btn.textContent='Set up with Claude';}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-opt]');if(b){ev.preventDefault();ev.stopPropagation();optSetup(b,b.dataset.opt);}},true);
 const NN_BOTS=['chat-orders','gchat-bridge','alert-watcher','teams-mediator','teams-keeper','telegram','scheduler','claude-cred-push'];
 function bcCard(b){
   const [cls,lab]=bcStatus(b), I=botInfo(b.name), name=I?I.label:b.name, ds=botDesc(b.name)||b.desc||'', conn=I&&I.conn;
@@ -826,8 +847,8 @@ function renderBotsView(){
   const it=(k,v,cls,t)=>'<div class="bs-i'+(cls?' '+cls:'')+'"'+(t?' title="'+esc(t)+'"':'')+'><span class="bs-k">'+k+'</span><span class="bs-v">'+v+'</span></div>';
   let h='<div class="bstrip">'+it('Running',up+'<small> / '+(bots.length-quiet)+'</small>','ok')+it('Not running',''+down,down?'bad':'quiet')+
     (quiet?it('Not in use',''+quiet,'quiet','grey: you do not use these, never counted as a problem'):'')+
-    (L.host?it('Active host',esc(L.host.toUpperCase())):'')+
-    it('Serving / standby',L.srv+'<small> / '+L.sb+'</small>','','lease-gated bots: serving on this computer / standing by')+(L.extra||[]).map(x=>it(x[0],x[1],x[2]||'',x[3])).join('')+'</div>';
+    (SINGLE?'':(L.host?it('Active host',esc(L.host.toUpperCase())):'')+
+    it('Serving / standby',L.srv+'<small> / '+L.sb+'</small>','','lease-gated bots: serving on this computer / standing by'))+(L.extra||[]).map(x=>it(x[0],x[1],x[2]||'',x[3])).join('')+'</div>';
   const att=bots.filter(b=>isOff(b)&&!b.inside);
   if(att.length)h+='<div class="battn" role="region" aria-label="Needs attention"><div class="battn-h"><span class="sdot bad"></span>Needs attention <span class="chip bad">'+att.length+'</span><span class="small">not running right now</span></div>'+
     att.map(b=>'<div class="battn-r" data-name="'+esc(b.name)+'"><div class="bc-nm"><span class="bc-l">'+esc(botLabel(b.name))+'</span><span class="bn-id">'+esc(b.name)+'</span></div>'+
@@ -960,8 +981,10 @@ function render(d){
   const par=n=>bots.find(b=>(BOT_ALIAS[b.name]||b.name)===n);
   const dsh=par('dashboard'), bh=par('bot-host');
   bots.forEach(b=>{if(/^(dashboard|bot-host|bot-tmux|tmux-keeper|claude-cred-sync|cred-sync)/.test(BOT_ALIAS[b.name]||b.name))b.onboth=true;});
+  const OPT_OFF=new Set(((d.needed||{}).optional_off)||[]);
   if(dsh)bots.push({name:'push',running:dsh.running,bad:dsh.bad,q:dsh.q,state:dsh.state,role:null,inside:'Dashboard',ctl:false,log:false,onboth:true});
   if(bh)bots.push({name:'order-sync',running:bh.running,bad:bh.bad,q:bh.q,state:bh.state,role:null,inside:'Host Lease',ctl:false,log:false,onboth:true});
+  bots.forEach(b=>{if(OPT_OFF.has(optKey(b.name))&&(!b.running||b.inside)){b.q='optional';b.running=false;b.bad=false;}});
   logNames=bots.filter(b=>b.log).map(b=>b.name); if(view==='logs'&&!logSel&&logNames.length)loadLog(logDefault()); else renderLogChips();
   $('botsum').textContent='';
   setBadge('b-bots',bad?bad:''); $('b-bots').className='badge'+(bad?' red':'');
@@ -977,7 +1000,7 @@ function render(d){
       d.tmux.orders.map(o=>'<tr><td class="c-dot"><span class="sdot '+(o.idle_s<600?'run':'')+'"></span></td><td class="c-name"><div class="nm">'+esc(o.name)+'</div></td><td class="c-role small">age '+esc(o.age)+'</td><td class="num">'+esc(o.idle)+' ago</td><td class="c-mem"></td><td class="c-acts"><div class="acts">'+(o.idle_s<600?'<span class="chip run">busy</span>':'')+(o.attached?'<span class="chip">attached</span>':'')+'</div></td></tr>').join('')+'</tbody></table>'
       :'<div class="cdesc">No ORDER-* sessions running.</div>';
     $('sess').innerHTML=h+'<div class="small" style="margin-top:8px">Read only: this dashboard never ends a Claude session. Other tmux sessions: '+esc(d.tmux.others.join(', ')||'none')+'</div>';
-    const q=d.quiet_phone||{}; $('foot').textContent='load '+d.load+' · phone night pause '+(q.enabled?q.start+'-'+q.end+' '+TZ_LABEL:'off')+' · X-Dash protected, 127.0.0.1 only';
+    const q=d.quiet_phone||{}; $('foot').textContent='load '+d.load+(SINGLE?'':' · phone night pause '+(q.enabled?q.start+'-'+q.end+' '+TZ_LABEL:'off'))+' · X-Dash protected, 127.0.0.1 only';
   }else{
     const s=d.system, m=s.mem, k=s.disk;
     BC.last={bots,host:(typeof hxS==='function'&&(hxS()||{}).active)||'',srv:srvN,sb:sbN,extra:[['Memory',m.used_mb+'<small> / '+m.total_mb+' MB</small>',m.pct>=90?'bad':''],
@@ -1203,13 +1226,39 @@ def owner_js():
         "const TZ_OPT={timeZone:OWNER_TZ};function ownerRx(){return new RegExp('^'+OWNER.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&'));}\n"
 
 
+def single_host(host):
+    """True on a single-computer install: no peer configured for the other host, or the phone marked Not needed.
+    The page then hides everything about the lease / the other host (body data-single)."""
+    try:
+        import lease as _lease
+        import needed as _needed
+        if _needed.off("phone"):
+            return True
+        return not _lease.has_peer("phone" if host == "laptop" else "laptop")
+    except Exception:
+        return False
+
+
+def _opt_js():
+    import json as _json
+    try:
+        import needed as _needed
+        d = {k: {"purpose": v["purpose"], "prompt": v["prompt"]} for k, v in _needed.OPTIONAL.items()}
+    except Exception:
+        d = {}
+    return "const OPT_BOTS=%s;" % _json.dumps(d).replace("</", "<\\/")
+
+
 def page(host, head_extra=""):
-    label = "Laptop" if host == "laptop" else "Phone"
+    single = single_host(host)
+    import socket as _socket
+    label = "This computer" if single else ("Laptop" if host == "laptop" else "Phone")
     _b = brand.load()
     _bw = brand.word_html(_b)
     TITLE = _b["title"]
     _bv = {"@@BR_T@@": html.escape(_b["title"], quote=True), "@@BR_S@@": html.escape(_b["sub"], quote=True), "@@BR_A@@": html.escape(_b["short"], quote=True)}
     body = BODY.replace("@@HOMEHTML@@", home.HTML.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
+        .replace("@@OPTJS@@", _opt_js()).replace("@@SINGLE@@", "1" if single else "").replace("@@HOSTNAME@@", html.escape(_socket.gethostname(), quote=True)) \
         .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS)
     bar = ('<div class="brandbar" data-go="home" role="button" tabindex="0" title="Home: @@TITLE@@">' + BRAND_MARK.replace("@@ID@@", "bm-%s") +
            '<span class="bword">' + _bw + '</span>'
@@ -1480,6 +1529,8 @@ svg.mk{display:block;width:100%;height:100%}
 .bword{display:flex;flex-direction:column;line-height:1.1;min-width:0}
 .bword b{font-size:16.5px;font-weight:800;letter-spacing:-.03em;color:var(--text)}
 .bword small{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--faint);margin-top:2px;white-space:nowrap}
+/* single-computer install: no lease / other-host UI anywhere */
+body.single [data-sub="lease"][role="tab"],body.single #syncP,body.single .thr-host,body.single .hx-beatdot,body.single #hxBeat{display:none!important}
 .hosttag{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;color:var(--muted);
   padding:3px 10px 3px 8px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);white-space:nowrap}
 .hosttag .hd{width:6px;height:6px;border-radius:50%;background:var(--dot-work);box-shadow:0 0 0 3px color-mix(in srgb,var(--dot-work) 22%,transparent)}
@@ -1761,14 +1812,18 @@ function kv(k,v){return '<div class="gx-kv"><span>'+k+'</span><b>'+v+'</b></div>
 function connStatus(c){return c.status||(c.not_needed?'not_needed':c.connected?'connected':c.soon?'not_set_up':'broken');}
 function connPill(st){const m={connected:['run','Connected'],broken:['bad','Not connected'],not_set_up:['nn','Not set up'],not_needed:['nn','Not needed']}[st]||['','?'];
   return '<span class="pill '+m[0]+'"><span class="dot"></span>'+m[1]+'</span>';}
-function nnBtn(id,isOff){return isOff?'<button class="btn sm go" data-nn="'+esc(id)+'" data-on="1">Enable</button>':
-  '<button class="btn sm ghost" data-nn="'+esc(id)+'" data-on="0" title="Turns its bots off and never shows it as a problem; Enable undoes it">Not needed</button>';}
+function nnBtn(id,isOff,lab){return isOff?'<button class="btn sm go" data-nn="'+esc(id)+'" data-on="1">Enable</button>':
+  '<button class="btn sm ghost" data-nn="'+esc(id)+'" data-on="0" title="Turns its bots off and never shows it as a problem; Enable undoes it">'+(lab||'Not needed')+'</button>';}
+/* plain connector names + what each one is for (never two look-alike subtitles) */
+const CONN_NAME={gchat:'Google Chat',teams:'Teams',telegram:'Telegram'};
+const CONN_SUB={gchat:"Teammates' asks in DMs and spaces",teams:'Asks in your Teams chats',telegram:'Your own alerts and controls'};
 async function neededSet(id,on){
-  if(!on&&!confirm('Mark '+id+' as Not needed? Its bots are stopped and it is never shown as a problem. You can Enable it again later.'))return;
+  const nm=CONN_NAME[id]||id;
+  if(!on&&!confirm('Turn off '+nm+'? Its bots are stopped and it is never shown as a problem. You can Enable it again later.'))return;
   try{const j=await post({action:'needed_set',id,needed:on});toast(j.msg||(j.ok?'saved':'failed'));}catch(e){toast(''+e);}
   try{loadGroups(true);}catch(e){} try{refresh();}catch(e){}}
 const CONN_AI={gchat:'Set up Google Chat for AgentLord on this computer: follow Round 3a of INSTALL_WITH_AI.md (OAuth Desktop client, sign-in, which spaces and people). Interview me first.',
-  teams:'Set up Microsoft Teams for AgentLord on this computer: follow Round 3b of INSTALL_WITH_AI.md (msteams sign-in, where tasks run, which chats and people). Interview me first.',
+  teams:'Set up Teams (Microsoft Teams) for AgentLord on this computer: follow Round 3b of INSTALL_WITH_AI.md (msteams sign-in, my Teams identity, where tasks run, which chats and people). Interview me first.',
   telegram:'Set up Telegram for AgentLord: follow Round 3c of INSTALL_WITH_AI.md (BotFather token into config/env.secret, pair code). Interview me first.'};
 async function connAi(b,id){b.disabled=true;b.textContent='Starting\u2026';
   try{const j=await post({action:'worker_request',label:(id==='gchat'?'Google Chat':id==='teams'?'Teams':'Telegram')+' setup',text:CONN_AI[id]||CONN_AI.gchat});
@@ -1788,21 +1843,25 @@ function renderConn(){
     }else if(c.id==='telegram'){
       b+=kv('How','Telegram bot')+kv('Status',esc(c.state))+(c.details||[]).map(x=>'<div class="gx-li">'+esc(x)+'</div>').join('');
     }else{
-      b+=c.connected?kv('How',esc(c.how||''))+kv('Status',esc(c.state||''))+(c.details||[]).map(x=>'<div class="gx-li">'+esc(x)+'</div>').join(''):
+      b+=c.connected?kv('How',esc(c.how||''))+kv('Status',esc(c.state||''))+(c.details||[]).map(x=>'<div class="gx-li">'+esc(x)+'</div>').join('')+
+        '<div class="gx-sub">Add a person</div><div class="rm-act"><input id="tpAdd" placeholder="Name or email, looked up in Teams" style="flex:1;min-width:180px">'+
+        '<button class="btn sm" id="tpAddB">Look up + add</button></div><p class="small" style="margin:4px 0 0">Saved with their Teams id and email, so a short or different name never breaks matching.</p>':
         '<p class="cdesc" style="margin:4px 0 0">Connect a Teams workspace so the bot can answer teammates there, with the same groups and rules.</p>';
     }
     const st=connStatus(c), nn=st==='not_needed', ns=st==='not_set_up';
     if(nn)b='<p class="cdesc" style="margin:4px 0 0">Marked <b>Not needed</b>: its bots stay off and it never shows as a problem. Enable it any time.</p>';
     else if(ns)b='<p class="cdesc" style="margin:4px 0 0">Not set up on this computer. Claude can walk you through it, or mark it Not needed if you do not use '+esc(c.name)+'.</p>';
     const btn=nn?nnBtn(c.id,true):
-      (ns?'<button class="btn sm primary" data-cai="'+esc(c.id)+'">Set it up with Claude</button>':'')+(c.connected?'':nnBtn(c.id,false));
+      (ns?'<button class="btn sm primary" data-cai="'+esc(c.id)+'">Set it up with Claude</button>':'')+nnBtn(c.id,false,c.connected?'Turn off':'Not needed');
     return '<div class="panel cn-card'+(nn||ns?' soon':'')+'"><div class="cn-h"><span class="cn-ic">'+(CN_IC[c.id]||'')+'</span>'+
-      '<div class="cn-t"><b>'+esc(c.name)+'</b><small>'+esc(c.id==='telegram'?'Your own alerts and controls':'Team chat')+'</small></div>'+
+      '<div class="cn-t"><b>'+esc(CONN_NAME[c.id]||c.name)+'</b><small>'+esc(CONN_SUB[c.id]||'')+'</small></div>'+
       connPill(st)+'</div><div class="cn-b">'+b+'</div>'+(nn||ns?'':connSettings(c))+(btn?'<div class="cn-f">'+btn+'</div>':'')+'</div>';
   }).join('')+rmCard();
   rmWire();
   $('connList').querySelectorAll('[data-nn]').forEach(b=>b.onclick=()=>neededSet(b.dataset.nn,b.dataset.on==='1'));
   $('connList').querySelectorAll('[data-cai]').forEach(b=>b.onclick=()=>connAi(b,b.dataset.cai));
+  if($('tpAddB'))$('tpAddB').onclick=async()=>{const q=($('tpAdd').value||'').trim();if(!q)return;
+    try{const j=await post({action:'teams_person_add',query:q});toast(j.msg||(j.ok?'added':'failed'));if(j.ok){$('tpAdd').value='';loadGroups(true);}}catch(e){toast(''+e);}};
   $('connStamp').innerHTML=gxStamp();
   $('connList').querySelectorAll('[data-cs]').forEach(b=>b.onclick=()=>connSave(b.dataset.cs,b.dataset.reset==='1'));
 }

@@ -37,6 +37,21 @@ LAPTOP_HOST = _LP.get("ssh") or "laptop"
 LAPTOP_REPO = _LP.get("repo") or "~/agentlord"
 PHONE_ID = ("localhost", PHONE_USER)  # hostname:user inside the phone's proot (the msteams key)
 PUSH = os.path.join(ROOT, "run", "teams-session-push.json")
+
+
+def phone_on():
+    """A phone peer that is set up and not marked Not needed: only then is the session pushed / tunnelled there.
+    A single-computer install (no "peers.phone" in config/bot-host.json, "enabled": false, or Not needed) never
+    tries to reach a phone."""
+    try:
+        import needed
+        if needed.off("phone"):
+            return False
+    except Exception:
+        pass
+    return lease.has_peer("phone") or bool(_PH.get("ssh"))
+
+
 WARN_S = 3 * 3600
 STATE = os.path.join(ROOT, "run", "teams-login.json")
 LOG = os.path.join(ROOT, "teams-keeper.log")
@@ -175,12 +190,12 @@ class Signin:
         self.page = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1280x1000x24", sys.executable,
                                       os.path.join(ROOT, "bots", "teams_login_page.py"), self.token, EMAIL, STATE],
                                      stdout=open(LOG, "a"), stderr=subprocess.STDOUT)
-        if not local:  # phone: the page is already on the phone, no tunnel
+        if not local and phone_on():  # phone: the page is already on the phone, no tunnel; no phone: no tunnel either
             self.open_tunnel()
         log("sign-in page started")
 
     def open_tunnel(self):
-        if getattr(self, "local", False):
+        if getattr(self, "local", False) or not phone_on():
             return
         if self.tunnel and self.tunnel.poll() is None:
             return
@@ -209,7 +224,10 @@ def session_info():
 
 
 def push_session():
-    """Laptop: send the session to the phone when it changed (one ssh call). Logged in run/teams-session-push.json."""
+    """Laptop: send the session to the phone when it changed (one ssh call). Logged in run/teams-session-push.json.
+    No phone set up (or Not needed): nothing to do."""
+    if not phone_on():
+        return
     try:
         m = int(os.path.getmtime(SESSION))
     except OSError:
@@ -235,6 +253,10 @@ def push_session():
     os.replace(PUSH + ".tmp", PUSH)
     log("session pushed to the phone" if ok else "session push to the phone FAILED: %s" % ((r.stdout + r.stderr)[-200:] if r else ""),
         "(refresh token until %s)" % time.strftime("%d %b %H:%M", time.localtime(info.get("rt_expires") or 0)))
+
+
+def where():
+    return "phone or this computer" if phone_on() else "on this computer"
 
 
 def stamp(t):
@@ -330,7 +352,7 @@ def main():
             if num and num != told_num:
                 told_num = num
                 tg("Teams signed out. Approve %s in Microsoft Authenticator.\n"
-                   "If no request shows: open %s (phone or laptop) and tap 'Send another request'." % (num, st.get("url")))
+                   "If no request shows: open %s (%s) and tap 'Send another request'." % (num, st.get("url"), where()))
                 save(t=int(time.time()))
             if st.get("step") == "signed in":
                 time.sleep(10)
@@ -381,8 +403,8 @@ def main():
         told_num = None
         sign.start()
         save(step="sign-in page starting", t=int(time.time()))
-        tg("Teams sign-in started: %s (phone or laptop). The Authenticator number follows here and in Needs you."
-           % load().get("url"))
+        tg("Teams sign-in started: %s (%s). The Authenticator number follows here and in Needs you."
+           % (load().get("url"), where()))
 
 
 if __name__ == "__main__":

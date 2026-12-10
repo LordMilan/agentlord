@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Teams Requests: teammates' Microsoft Teams messages -> a Claude session in the "client" workspace -> reply in
 Teams as the owner. Each person gets their own Claude session <session_prefix><key> (default CLIENT-teams-<key>), driven by
-deploy/workspace/remote-agent.sh, either on this machine (workspace executor "local") or on a remote host over ssh
-(executor "remote", config/workspaces.json -> workspaces.client.remote {host, dir}).
+deploy/workspace/worker-agent.sh, either on this computer (workspace executor "local", the default: nothing remote
+needed) or on a remote machine over ssh (executor "remote", Settings > Connections > Remote machine; there the same
+script is installed as remote-agent.sh).
 
 Every poll (config/connections.json teams.poll_s, default 60 s): read new messages in each person's 1:1 chat (+ the
 group chats in GROUPS) with the msteams CLI. A new ask is typed into that person's session with their permissions
@@ -29,6 +30,8 @@ import schedules  # noqa: E402
 import access  # noqa: E402
 import claude_login  # noqa: E402
 import safety  # noqa: E402
+import teams_id  # noqa: E402
+import replystyle  # noqa: E402
 
 STATE = os.path.join(ROOT, "run", "teams-mediator.json")
 NEEDS = os.path.join(ROOT, "run", "teams-needs.json")
@@ -55,10 +58,12 @@ EXECUTOR = "remote" if _WS.get("executor") == "remote" and remote.configured() e
 REMOTE_HOST = remote.load().get("host") or ""
 REMOTE = remote.agent_dir()
 OUT = REMOTE + "/teams-out"
-# the control script: installed in REMOTE on the remote host; run from the repo when the executor is local
+# the control script: installed in REMOTE on the remote machine (remote-agent.sh); run from the repo when tasks run on
+# this computer (worker-agent.sh, a symlink to the same script)
 CTL = "AGENT_DIR=%s AGENTLORD_OWNER=%s %sbash %s" % (
     REMOTE, shlex.quote(config.owner_name()), remote.worker_env(EXECUTOR != "remote"),
-    (REMOTE + "/remote-agent.sh") if EXECUTOR == "remote" else shlex.quote(os.path.join(ROOT, "deploy", "workspace", "remote-agent.sh")))
+    (REMOTE + "/remote-agent.sh") if EXECUTOR == "remote" else shlex.quote(os.path.join(ROOT, "deploy", "workspace", "worker-agent.sh")))
+AGENT_SH = "remote-agent.sh" if EXECUTOR == "remote" else "worker-agent.sh"
 PROFILE = "remote" if EXECUTOR == "remote" else "teammate"
 
 
@@ -72,10 +77,10 @@ def ctl(who_key):
 
 
 def no_login(out, who):
-    """remote-agent.sh said NOLOGIN: flag it for the owner (dashboard Needs you), nothing goes to the teammate."""
+    """worker-agent.sh / remote-agent.sh said NOLOGIN: flag it for the owner (dashboard Needs you), nothing goes to the teammate."""
     d = (out.split("NOLOGIN", 1)[1].strip().splitlines() or ["~/.claude"])[0]
     where = "this computer" if EXECUTOR != "remote" else (REMOTE_HOST or "the remote machine")
-    e = claude_login.flag(d, where=where, who=who, why="remote-agent.sh: NOLOGIN")
+    e = claude_login.flag(d, where=where, who=who, why=AGENT_SH + ": NOLOGIN")
     log("no Claude login on", where, "for", d, "- ask from", who, "waits")
     if len(e.get("waiting") or []) <= 1:
         tg(e["hint"])
@@ -85,16 +90,18 @@ ME = config.owner_name()
 
 
 def _people():
-    """key -> email of the teammates whose 1:1 chats are watched (config/workspaces.json workspaces.client.people)."""
+    """key -> {mri, email, name} of the teammates whose 1:1 chats are watched (workspaces.client.people). Identified by
+    MRI / email (core/teams_id.py); an entry with only a typed name is resolved once at start (migrate_ids)."""
     out = {}
     for k, v in (_WS.get("people") or {}).items():
-        e = v.get("email") if isinstance(v, dict) else v
-        if e:
-            out[k] = e
+        d = teams_id.ident(v if isinstance(v, dict) else {"email": v})
+        if d.get("mri") or d.get("email"):
+            out[k] = d
     return out
 
 
 PEOPLE = _people()
+OWNER_ID = teams_id.owner()  # the owner's Teams identity: config/owner.json "teams" {mri, email, name}
 # The owner's own Teams notes chat (self-chat, usually "48:notes"): config/connections.json teams.notes_chat.
 # Messages there that start with "cc " are the OWNER's own tasks (like the Google Chat notes space): they go to the
 # owner's session <prefix>notes with the owner safety profile, and its reply files are posted back into that chat.
@@ -198,22 +205,49 @@ def text_of(m):
 
 
 def mine(m):
-    s = m.get("sender")
-    name = s.get("displayName") if isinstance(s, dict) else (s or m.get("senderName") or "")
-    return m.get("isFromMe") or name == ME, name
+    """(is it the owner's own message, sender display name). By MRI / email first (config/owner.json "teams"), the
+    display name only as a last resort (full name or first name): a typed owner name like "alex" still matches
+    "Alex Morgan", but an MRI decides whenever both sides have one."""
+    s = teams_id.sender_of(m)
+    name = s.get("displayName") or s.get("name") or ""
+    return bool(m.get("isFromMe")) or teams_id.is_owner(s, OWNER_ID), name
+
+
+def migrate_ids():
+    """Start-up migration: people (and the owner) stored with only a name get their Teams MRI + email + full name
+    resolved and saved once (config/local/workspaces.json, config/owner.json). Logged; never fatal."""
+    global _WS, PEOPLE, OWNER_ID
+    try:
+        done = teams_id.migrate(WS_ID, log=log)
+    except Exception as e:
+        log("teams identity migration failed:", repr(e)[:200])
+        done = []
+    if done:
+        _WS = config.workspace(WS_ID)
+        PEOPLE = _people()
+        OWNER_ID = teams_id.owner()
+    return done
+
+
+def _unresolved():
+    if not OWNER_ID.get("mri"):
+        return True
+    return any(not (v.get("mri") if isinstance(v, dict) else False) for v in (_WS.get("people") or {}).values())
 
 
 def convs(st):
     """[(conv_key, conversationId, sender key or None, space name or None)]"""
     out = []
-    for k, email in PEOPLE.items():
+    for k, who in PEOPLE.items():
         c = st.setdefault("conv", {}).get(k)
         if not c:
             try:
-                ppl = teams("people", email)
-                r = ppl.get("results") or ppl.get("people") or []
-                gid = r[0]["id"]
-                c = teams("chat", "--userId", gid).get("conversationId")
+                uid = who.get("mri")
+                if not uid:  # only an email: look the person up (the MRI is saved by migrate_ids)
+                    ppl = teams("people", who["email"])
+                    r = ppl.get("results") or ppl.get("people") or []
+                    uid = r[0].get("mri") or r[0]["id"]
+                c = teams("chat", "--userId", uid).get("conversationId")
                 st["conv"][k] = c
             except Exception as e:
                 log("no chat for", k, str(e)[:120])
@@ -240,6 +274,7 @@ def prompt(ask_id, who, space, text, first):
         L.append(config.rules_text(WS_ID).strip())
         L.append("- You reply as %s in Teams: write replies in first person, short and natural, same language and "
                  "tone as the teammate." % owner)
+        L.append(replystyle.text("teams", owner))
     L.append("Time now: %s %s." % (config.local_dt().strftime("%a %Y-%m-%d %H:%M"), config.tz_abbr()))
     L.append("New Teams message%s from %s (ask %s):\n\"\"\"\n%s\n\"\"\"" % (" in the group " + space if space else "",
                                                                           owner if who == OWNER_KEY else who, ask_id, text))
@@ -565,7 +600,9 @@ def reopen(st):
 
 def main():
     st = jload(STATE, {})
-    log("start on", lease.HOST)
+    log("start on", lease.HOST, "- tasks run", "on " + (REMOTE_HOST or "the remote machine") if EXECUTOR == "remote"
+        else "on this computer")
+    mig_t = 0
     gate = lease.Gate("teams-requests")
     while True:
         if gate.wait():  # just became the active host: take the state the handover copied here
@@ -581,11 +618,19 @@ def main():
                 log("DRY round failed", repr(e)[:300])
             time.sleep(60)
             continue
+        if _unresolved() and time.time() - mig_t > (3600 if mig_t else 0):
+            mig_t = time.time()  # names without Teams ids: resolve once at start, retried hourly while some are left
+            migrate_ids()
         if lessons.workspace_stale() and time.time() - getattr(main, "kb_try", 0) > 300:
-            main.kb_try = time.time()  # lessons changed -> push the workspace's knowledge skill to the executor
+            main.kb_try = time.time()  # lessons changed -> the workspace's knowledge skill for the workers
             try:
-                ok, msg = lessons.sync_workspace()
-                log("knowledge skill -> executor", "ok" if ok else "FAILED " + msg[-120:])
+                if EXECUTOR == "remote":
+                    ok, msg = lessons.sync_workspace()
+                    log("knowledge skill -> remote machine", "ok" if ok else "FAILED " + msg[-120:])
+                else:  # tasks run on this computer: install it here, nothing to push anywhere
+                    ok, msg = lessons.sync_local()
+                    if not ok:
+                        log("knowledge skill on this computer FAILED", msg[-120:])
             except Exception as e:
                 log("knowledge skill sync failed", repr(e)[:150])
         try:

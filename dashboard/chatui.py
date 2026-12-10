@@ -992,7 +992,7 @@ function evHtml(e,openSys,o){
   if(e.kind==='sys')
     return '<details class="sysrow" data-id="'+esc(e.id)+'"'+(openSys.has(e.id)?' open':'')+'><summary>'+esc(e.label||'System')+(o.noOrd?'':' &middot; '+esc(e.ord||e.src||''))+' &middot; '+nptTime(e.t)+'</summary><div class="sb md">'+md(e.text)+'</div></details>';
   const p=partyOf(e), me=p==='me';
-  const hst=e.host||(p==='claude'?(e.ordHost||CH.host||HOST):''), hic=hst==='phone'?' \u{1F4F1}':hst==='laptop'?' \u{1F4BB}':'';
+  const hst=e.host||(p==='claude'?(e.ordHost||CH.host||HOST):''), hic=SINGLE?'':hst==='phone'?' \u{1F4F1}':hst==='laptop'?' \u{1F4BB}':'';
   const name=(p==='claude'?'Claude':p==='bot'?'Bot as '+OWNER:me?OWNER:(e.who||'Teammate'))+(o.noOrd?'':hic);
   const src=e.srcs&&e.srcs.length>1?e.srcs.join(' + '):e.both?'Chat + session':e.src==='Chat'?(p==='bot'?'posted in Chat':'Chat'):(e.src||'session');
   const long=(e.text||'').split('\n').length>200||(e.text||'').length>20000, open=CH.fold[e.id];

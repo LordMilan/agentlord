@@ -872,6 +872,15 @@ class Handler(BaseHTTPRequestHandler):
                 ok, msg = needed_set(body)
                 if ok:
                     groups.invalidate()
+                    PAGE = ui.page("laptop", pwa.HEAD)  # the phone marked Not needed / enabled: single-computer page or not
+            elif action == "teams_person_add":  # add a Teams person by name/email: resolved to MRI + email + full name
+                import teams_id
+                ok, msg, res = teams_id.add_person(str(body.get("query") or "")[:200],
+                                                   level=body.get("level") if body.get("level") in ("read-only", "changes", "full") else None)
+                if not ok and res:
+                    msg += ": " + "; ".join("%s <%s>" % (r.get("name", ""), r.get("email", "")) for r in res[:5])
+                if ok:
+                    groups.invalidate()
             elif action == "reply_set":
                 ok, msg = reply_set(body)
             elif action == "perm_set":  # 2026-12-07: written here, mirrored to the phone at once (bot-host also syncs it)

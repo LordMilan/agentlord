@@ -1,5 +1,5 @@
 {
- "_doc": "Copy to config/workspaces.json. A workspace = where tasks from one connection run and under which rules. executor: local (tmux on this machine) or remote (over ssh to remote.host, see deploy/workspace/remote-agent.sh). rules: inline text, or rules_file relative to config/ (default config/rules/<id>.md). envs/people/permissions.groups (prod-read, prod-full): seed the per-person permission switches of core/perms.py (edited later in the dashboard, stored in the runtime file chat-orders-perms.json). pr_link: regex of PR links workers may review. sessions: named owner Claude sessions (Telegram /use NAME, dashboard Sessions list). people (per workspace): the ALLOWLIST for Teams (only these people reach a worker; match by email, id or exact display name); optional level (read-only | changes | full) and rules per person.",
+ "_doc": "Copy to config/workspaces.json. A workspace = where tasks from one connection run and under which rules. executor: local (the default: tmux on this computer, nothing remote needed; deploy/workspace/worker-agent.sh) or remote (over ssh to the remote machine of Settings > Connections, same script installed there as remote-agent.sh). rules: inline text, or rules_file relative to config/ (default config/rules/<id>.md). envs/people/permissions.groups (prod-read, prod-full): seed the per-person permission switches of core/perms.py (edited later in the dashboard, stored in the runtime file chat-orders-perms.json). pr_link: regex of PR links workers may review. sessions: named owner Claude sessions (Telegram /use NAME, dashboard Sessions list). people (per workspace): the ALLOWLIST for Teams (only these people reach a worker; matched by Teams MRI or email, the exact display name only as a last resort; add people with scripts/setup.py teams-person so mri + email + full name are stored); optional level (read-only | changes | full) and rules per person.",
  "workspaces": {
   "work": {
    "label": "WORK",
@@ -35,7 +35,7 @@
    "label": "CLIENT",
    "connection": "teams",
    "cwd": "~",
-   "executor": "remote",
+   "executor": "local",
    "session_prefix": "CLIENT-teams-",
    "remote": {
     "host": "remote-host.example.com",
@@ -45,6 +45,7 @@
     "sam": {
      "name": "Sam Example",
      "email": "sam@example.com",
+     "mri": "8:orgid:aaaaaaaa-bbbb-cccc-dddd-sam00example",
      "level": "read-only",
      "rules": "Answer questions; ask me before any change."
     }

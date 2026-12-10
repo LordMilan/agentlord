@@ -75,7 +75,9 @@ def start(host, collect, down=None, interval=30, log=print):
         reds, reds_t = [], 0
         while True:
             try:
-                if lease.is_active() and push.active_subs() and push.conf().get("enabled", True):
+                import needed  # Push is optional: off until set up (VAPID keys or Settings > Bots > Set up with Claude)
+                if lease.is_active() and not needed.optional_off("push") and push.active_subs() and \
+                        push.conf().get("enabled", True):
                     d = collect() or {}
                     needs = [w for w in d.get("workers") or [] if w.get("status") == "needs you"]
                     if time.time() - reds_t > 600:

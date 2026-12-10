@@ -11,7 +11,8 @@ Marking a connector marks the bots that only exist for it (CONNECTOR_BOTS) as we
 
 Stored per host in config/local/needed.json (gitignored): {"not_needed": {"telegram": true, "bot-telegram": ...}}.
 Keys are connector ids (gchat, teams, telegram, remote, phone) and canonical bot ids (the dashboard's BOT_NAMES keys).
-CLI: python3 core/needed.py [list | off <id>... | on <id>...]
+Optional bots (OPTIONAL below) are off on a first setup until set up: "optional_on" in the same file.
+CLI: python3 core/needed.py [list | off <id>... | on <id>... | optional-on <id> | optional-off <id>]
 """
 import os
 import sys
@@ -23,7 +24,7 @@ NAME = "needed"
 
 CONNECTORS = {
     "gchat": "Google Chat",
-    "teams": "Microsoft Teams",
+    "teams": "Teams",
     "telegram": "Telegram",
     "remote": "Remote machine",
     "phone": "Phone (backup host)",
@@ -40,7 +41,70 @@ BOTS = {
     "scheduler": ("Scheduler", "bot-scheduler", "scheduler"),
     "claude-cred-push": ("Login Sync (push)", "claude-cred-push", None),
     "cred-sync": ("Login Sync", None, None),
+    "bot-host": ("Host Lease", "bot-host", None),
+    "order-sync": ("Order sync", None, None),
+    "push": ("Push sender", None, None),
 }
+
+# OPTIONAL bots: not part of the core path, so a first setup never installs or starts them. Until the person sets one
+# up (Settings > Bots > "Set up with Claude", which ends with `python3 core/needed.py optional-on <id>`) it shows a grey
+# "Optional · off" chip, is never red and never counted. The two-computer ones count as set up as soon as a phone peer
+# is configured (config/bot-host.json peers.phone) and the phone is not Not needed; Push as soon as VAPID keys exist.
+# id -> {"purpose": one line for the card, "prompt": what the "Set up with Claude" chat is told}
+_ASK = ("Interview me first with the AskUserQuestion tool (arrow-key options, a short description each): do I want it, "
+        "and the details it needs. If I say no, run `python3 core/needed.py off {id}` and stop. Otherwise do the setup "
+        "yourself, one step at a time, explaining each in one sentence; ask once before sudo or before creating a "
+        "systemd unit. Never print tokens or keys. At the end run `python3 core/needed.py optional-on {id}`, start it, "
+        "show me it runs (its log or status), and tell me where it shows in the dashboard.")
+OPTIONAL = {
+    "alert-watcher": {
+        "purpose": "Triages alarm cards posted in a Google Chat space and posts a short verdict.",
+        "prompt": "Set up Alarm Triage (bot id alert-watcher) for AgentLord on this computer. What it is for: it reads "
+                  "alarm cards (e.g. CloudWatch / monitoring alerts) posted into a Google Chat space, has Claude look "
+                  "into each one, and replies in the alarm thread with a short verdict (urgent or not, and why). What "
+                  "it needs: Google Chat already connected (Settings > Connections), the alarm space id, and read "
+                  "access for Claude to whatever the alarms are about (e.g. a cloud CLI login). AgentLord ships no "
+                  "alert-watcher script yet: if bots/alert_watcher.py is missing, tell me and offer to write it "
+                  "(poll the space with core/gchat.py, lease-gated like bots/chat_orders.py, a systemd unit "
+                  "deploy/laptop/systemd/bot-alert.service and a line in scripts/agentlord.sh wanted(), plus a unit "
+                  "test in core/tests). " + _ASK},
+    "push": {
+        "purpose": "Browser / phone-app notifications when something needs you.",
+        "prompt": "Set up Push notifications (bot id push) for AgentLord. What it is for: the dashboard sends one Web "
+                  "Push to my browsers / installed app when a worker waits for me (batched, quiet hours). What it "
+                  "needs: python cryptography (`pip install --user cryptography`), VAPID keys generated with "
+                  "`python3 core/webpush.py gen` into config/env.secret (never print them), then I open the dashboard "
+                  "app, Settings > Notifications > Allow and press Send test. " + _ASK},
+    "bot-host": {
+        "purpose": "Only with a second computer (the phone module): decides which one runs the bots.",
+        "prompt": "Set up Host Lease (bot id bot-host) for AgentLord. What it is for: with TWO computers (this one + "
+                  "the optional phone module) it decides which one runs the bots, with a heartbeat and failover. On "
+                  "one computer it is not needed at all. What it needs: the second computer set up per the phone "
+                  "guide, `peers.phone` in config/bot-host.json (ssh alias + repo dir there), the unit "
+                  "deploy/laptop/systemd/bot-host.service, and `python3 core/bot_host.py init`. " + _ASK},
+    "order-sync": {
+        "purpose": "Only with a second computer: copies orders and transcripts between the two.",
+        "prompt": "Set up Order sync (bot id order-sync) for AgentLord. What it is for: with two computers it copies "
+                  "ended orders, task files and worker transcripts to the other one so chats open there too. It runs "
+                  "inside Host Lease, so Host Lease must be set up first (offer that). What it needs: config/bot-host.json "
+                  "`sync.enabled: true` and a working `peers.phone`; check with `python3 core/bot_host.py status`. "
+                  + _ASK},
+    "cred-sync": {
+        "purpose": "Only with a second computer: keeps the Claude logins the same on both.",
+        "prompt": "Set up Login Sync (bot id cred-sync) for AgentLord. What it is for: with two computers it keeps the "
+                  "Claude logins the same on both (the newer token wins). What it needs: a working ssh link to the "
+                  "other computer (config/bot-host.json peers.phone) and the same Claude config folders on both "
+                  "(config/owner.json claude_config_dirs). " + _ASK},
+    "claude-cred-push": {
+        "purpose": "Only with a second computer: pushes fresh Claude logins to it.",
+        "prompt": "Set up Login Sync, push side (bot id claude-cred-push) for AgentLord. What it is for: pushes fresh "
+                  "Claude logins from this computer to the second one when that one cannot pull them. What it needs: "
+                  "Login Sync (cred-sync) and a working peers.phone in config/bot-host.json; a systemd --user unit "
+                  "claude-cred-push. " + _ASK},
+}
+for _k, _v in OPTIONAL.items():
+    _v["prompt"] = _v["prompt"].replace("{id}", _k)
+TWO_HOST = ("bot-host", "order-sync", "cred-sync", "claude-cred-push")
 
 # bots that only make sense with their connector
 CONNECTOR_BOTS = {
@@ -125,11 +189,51 @@ def conn_of(bot):
     return None
 
 
+def _optional_on():
+    try:
+        d = (config.load_json(NAME, {}) or {}).get("optional_on") or {}
+    except Exception:
+        d = {}
+    return {k for k, v in d.items() if v}
+
+
+def _auto_on(k):
+    """An optional bot counts as set up without the switch: the two-computer ones once a phone peer is configured
+    (and not Not needed), Push once VAPID keys exist."""
+    try:
+        if k in TWO_HOST:
+            import lease
+            return lease.has_peer("phone") and "phone" not in off_set()
+        if k == "push":
+            return bool(config.get("VAPID_PUBLIC_KEY"))
+    except Exception:
+        return False
+    return False
+
+
+def optional_off(name):
+    """True for an OPTIONAL bot nobody has set up yet (grey "Optional · off", never started, never counted)."""
+    k = canon(name)
+    return bool(k) and k in OPTIONAL and k not in _optional_on() and not _auto_on(k)
+
+
+def set_optional(name, on):
+    k = canon(name)
+    if k not in OPTIONAL:
+        return False, "not an optional bot: %s" % name
+    config.save_local(NAME, {"optional_on": {k: bool(on)}})
+    if on:
+        config.save_local(NAME, {"not_needed": {k: False}})
+    return True, "%s: %s" % (BOTS[k][0], "set up (on)" if on else "back to optional (off)")
+
+
 def quiet(name, conn_status=None, installed=True):
     """Why a stopped bot is NOT a problem, or None: "not_needed" (marked by the person), "not_set_up" (its connector
     was never set up: no login / token on this computer), "not_installed" (no service unit here)."""
     if off(name):
         return "not_needed"
+    if optional_off(name):
+        return "optional"
     c = conn_of(name)
     if c and (conn_status or {}).get(c) in ("not_set_up", "not_needed"):
         return (conn_status or {}).get(c)
@@ -141,7 +245,8 @@ def quiet(name, conn_status=None, installed=True):
 def summary():
     """For /api/status and the dashboard: {"connectors": [...], "bots": [...]} of the ids marked Not needed."""
     s = off_set()
-    return {"connectors": sorted(k for k in s if k in CONNECTORS), "bots": sorted(k for k in s if k in BOTS)}
+    return {"connectors": sorted(k for k in s if k in CONNECTORS), "bots": sorted(k for k in s if k in BOTS),
+            "optional_off": sorted(k for k in OPTIONAL if optional_off(k))}
 
 
 def main(argv):
@@ -150,8 +255,13 @@ def main(argv):
         for k, lab in CONNECTORS.items():
             print("connector %-10s %-22s %s" % (k, lab, "NOT NEEDED" if k in s else "needed"))
         for k, b in BOTS.items():
-            print("bot       %-16s %-22s %s" % (k, b[0], "NOT NEEDED" if k in s else "needed"))
+            print("bot       %-16s %-22s %s" % (k, b[0], "NOT NEEDED" if k in s else "optional, off" if optional_off(k)
+                                                    else "needed"))
         return 0
+    if argv[0] in ("optional-on", "optional-off") and len(argv) > 1:
+        ok, msg = set_optional(argv[1], argv[0] == "optional-on")
+        print(msg)
+        return 0 if ok else 1
     if argv[0] in ("off", "on") and len(argv) > 1:
         rc = 0
         for n in argv[1:]:

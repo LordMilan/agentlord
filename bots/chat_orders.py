@@ -33,6 +33,7 @@ import perms  # per-person permission switches, core/perms.py
 import safety  # worker permission mode / sandbox / hard limits (core/safety.py)
 import access  # the allowlist + per-person level and rules (core/access.py)
 import claude_login  # is the worker's Claude config dir logged in? (core/claude_login.py)
+import replystyle  # default reply style for Chat / Teams workers (core/replystyle.py)
 
 SPACES = dict(people.section("chat_orders")["spaces"])  # space -> name (people.json)
 SENDERS = {people.user(k): people.name(k) for k in people.section("chat_orders")["senders"]}
@@ -164,6 +165,7 @@ Safety
 - Never print or post secrets (tokens, keys, passwords). Never read password stores or private keys.
 - Long waits (builds, pipelines) go in the background so you stay responsive.
 
+{reply_style}
 Workspace rules ({ws_label}):
 {ws_rules}
 
@@ -175,6 +177,15 @@ Message:
 """
 
 RULES = people.expand(RULES)  # <@key> -> <users/ID>
+
+
+def ask_prompt(space, thread, name, sender, text):
+    """The start of a teammate worker's prompt: RULES with the Google Chat reply style and the workspace rules."""
+    wsl = config.workspace("work")
+    return RULES.format(space=space, thread=thread, session=name, sender=sender, owner=config.owner_name(),
+                        ws_label=wsl.get("label") or "work", ws_rules=config.rules_text("work"),
+                        reply_style=replystyle.text("gchat"),
+                        space_name=SPACES.get(space) or f"DM with {sender}", text=text, is_dm=space in DMS)
 
 
 PR_RULES = """
@@ -449,10 +460,7 @@ def handle(state, space, key, sender, text, thread):
         bridge.send(tg, f"[{name}] Claude prompt not up after 2 min, /use {name} then /screen")
         return
     space_name = SPACES.get(space) or f"DM with {sender}"
-    wsl = config.workspace("work")
-    prompt = RULES.format(space=space, thread=thread, session=name, sender=sender, owner=config.owner_name(),
-                          ws_label=wsl.get("label") or "work", ws_rules=config.rules_text("work"),
-                          space_name=space_name, text=text, is_dm=space in DMS) + foreign
+    prompt = ask_prompt(space, thread, name, sender, text) + foreign
     if PR_LINK.search(text):
         prompt += PR_RULES
     try:  # per-person switches (core/perms.py, dashboard Settings > Groups > Permissions)
