@@ -52,6 +52,17 @@ def phone_on():
     return lease.has_peer("phone") or bool(_PH.get("ssh"))
 
 
+def not_needed():
+    """Marked Not needed (`python3 core/needed.py off teams-keeper`): never refresh or sign in here, e.g. because
+    another install on this computer already keeps the same Teams session alive (two keepers refreshing one session
+    log each other out)."""
+    try:
+        import needed
+        return needed.off("teams-keeper")
+    except Exception:
+        return False
+
+
 WARN_S = 3 * 3600
 STATE = os.path.join(ROOT, "run", "teams-login.json")
 LOG = os.path.join(ROOT, "teams-keeper.log")
@@ -343,7 +354,7 @@ def main():
     told_num = None
     fails = 0
     while True:
-        if os.path.exists(OFF):
+        if os.path.exists(OFF) or not_needed():
             sign.stop()
             time.sleep(60)
             continue

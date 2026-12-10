@@ -181,6 +181,21 @@ class ScriptStates(unittest.TestCase):
             shutil.rmtree(t, ignore_errors=True)
 
 
+class NotNeededBotsNeverStart(Copy):
+    def test_agentlord_sh_skips_not_needed_bots(self):
+        self.assertEqual(self.run_("conn", "teams", "on", "--alias", "CLIENT", "--poll", "60").returncode, 0)
+        sh = os.path.join(self.tmp, "scripts", "agentlord.sh")
+        st = lambda: subprocess.run(["bash", sh, "status"], capture_output=True, text=True, env=self.env,
+                                    timeout=60).stdout
+        self.assertIn("teams-keeper", st())
+        r = subprocess.run([sys.executable, os.path.join(self.tmp, "core", "needed.py"), "off", "teams-keeper"],
+                           capture_output=True, text=True, env=self.env, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = st()
+        self.assertNotIn("teams-keeper", out)
+        self.assertIn("teams-requests", out)
+
+
 class PrivacyScope(unittest.TestCase):
     def test_ignored_files_do_not_count(self):
         t = tempfile.mkdtemp(prefix="privacy-scope-")
