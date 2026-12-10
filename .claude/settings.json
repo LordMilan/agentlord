@@ -20,6 +20,8 @@
       "Bash(tmux ls:*)",
       "Bash(tmux has-session:*)",
       "Bash(chmod 600 config/env.secret)",
+      "Bash(curl -s http://localhost*)",
+      "Bash(curl -s http://127.0.0.1*)",
       "Bash(curl -s http://127.0.0.1:*)",
       "Bash(curl -s http://localhost:*)",
       "Read(./**)",
