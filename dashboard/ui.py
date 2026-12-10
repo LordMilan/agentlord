@@ -337,7 +337,7 @@ BODY = r"""
     </div>
     <div class="subp" data-sub="conn">
       <div class="cfg-slot" data-cfg="conn"></div>
-      <p class="desc">Chat apps the bots are connected to, and the remote machine. Alias = the short label on chats, badges and Home; "Check every" = how often that bot looks for new messages. Saved on both computers.</p>
+      <p class="desc">Chat apps the bots use, and the remote machine.<br>Alias is the short label on chats; "Check every" is how often a bot looks for messages.</p>
       <div class="cn-grid" id="connList"><div class="cdesc">loading...</div></div>
       <div class="small gx-stamp" id="connStamp"></div>
     </div>
@@ -361,7 +361,7 @@ BODY = r"""
       </div>
       <div class="panel" id="syncP">
         <div class="vhead"><h2>Order + transcript sync</h2><span class="sp"></span><span class="pill" id="spill"><span class="dot"></span>&mdash;</span></div>
-        <p class="desc">ORDER workers' files and Claude transcripts are copied to the other computer (only new bytes, gzip), so it can show and resume them while this one is off. The phone drives it: Wi-Fi = live workers every minute, everything every 5 min; mobile data = live workers only, every 5 min, and only order files once the day's mobile cap is used.</p>
+        <p class="desc">Chats are copied to the other computer, so it can show and resume them.<br>Wi-Fi: live chats every minute, the rest every 5 min. Mobile data: live chats only, within a daily cap.</p>
         <div class="metrics" id="smetrics"></div>
       </div>
     </div>
@@ -369,12 +369,12 @@ BODY = r"""
       <div class="cfg-slot" data-cfg="keys"></div>
       <div class="panel" id="themeP">
         <div class="vhead"><h2>Appearance</h2></div>
-        <p class="desc">Colours for every view. Home follows Light; with Dimmed or Neon it keeps its dark command-center look. Stored on this device; open multiview chats follow at once.</p>
+        <p class="desc">Colours for every view, stored on this device.<br>Home stays dark with Dimmed or Neon.</p>
         <div class="kopts" id="thOpts" role="radiogroup" aria-label="Theme">
-          <label><input type="radio" name="thm" value="dimmed"> <span><b>Dimmed</b> <span class="hx-dim">(recommended)</span> soft dark grey, calm colours, easy on the eyes</span></label>
+          <label><input type="radio" name="thm" value="auto"> <span><b>Auto</b> <span class="hx-dim">(default)</span> Light from 07:00 to 18:00 (this device's clock), dark at night (Home neon, other pages Dimmed)</span></label>
           <label><input type="radio" name="thm" value="light"> <span><b>Light</b> warm off-white, for daytime</span></label>
           <label><input type="radio" name="thm" value="neon"> <span><b>Neon</b> the dark terminal look</span></label>
-          <label><input type="radio" name="thm" value="auto"> <span><b>Auto</b> Light from 07:00 to 18:00 (this device's clock), Dimmed at night</span></label>
+          <label><input type="radio" name="thm" value="dimmed"> <span><b>Dimmed</b> soft dark grey, calm colours, easy on the eyes</span></label>
         </div>
       </div>
       <div class="panel" id="keysP">
@@ -421,7 +421,7 @@ BODY = r"""
       <div class="cfg-slot" data-cfg="sched"></div>
       <div class="panel" id="schedP">
         <div class="vhead"><h2>Scheduled tasks</h2><span class="sp"></span><span class="small" id="schedTz"></span></div>
-        <p class="desc">Each one starts a normal worker at its time (it shows in Chats; its questions land in Needs you and on Telegram). Runs on the active computer (laptop; the phone takes over when the laptop is down). A run missed while no computer was up starts once when one is (within 6 h). Pause applies on both computers.</p>
+        <p class="desc">Each schedule starts a worker at its time; it shows in Chats.<br>It runs on the active computer, and a missed run starts once when one is back (within 6 h).</p>
         <div id="schedList"><div class="small">loading&hellip;</div></div>
       </div>
     </div>
@@ -429,8 +429,8 @@ BODY = r"""
       <div class="cfg-slot" data-cfg="know"></div>
       <div class="panel" id="knowP">
         <div class="vhead"><h2>Knowledge (learned lessons)</h2><span class="sp"></span><span class="small" id="knowCnt"></span></div>
-        <p class="desc">Short rules learned from real work: workers add one when you or a teammate correct them, when they had to redo something, or when information was missed. Workspaces are kept apart: a workspace's lessons (incl. its Teams chats) only go to that workspace's workers; General is about the bots themselves. They never override the rules or the permission switches. Anything about permissions, prod writes, approvals, guards or secrets waits here as <b>proposed</b> until you approve it.</p>
-        <p class="desc">How Claude uses them: every worker gets the newest lessons of its org in its task, and each org has its own skill (<code>&lt;workspace&gt;-knowledge</code>, plus <code>general-knowledge</code>), one file per topic, which it reads before a task in that area and searches when unsure. The skill is rebuilt on every change here.</p>
+        <p class="desc">Short rules workers learned when someone corrected them.<br>Each workspace only gets its own lessons; General is about the bots.<br>Lessons about permissions, prod or secrets wait as <b>proposed</b> until you approve them.</p>
+        <p class="desc">Every worker gets the newest lessons of its workspace and can search the rest.<br>They never override the rules or the permission switches.</p>
         <div class="row" style="gap:6px;margin:6px 0"><input id="knowQ" placeholder="Search lessons" style="flex:1"><span class="small" id="knowNew"></span></div>
         <details id="knowAdd" style="margin:8px 0"><summary class="small">+ Add a lesson</summary>
           <div style="display:grid;gap:6px;margin-top:6px">
@@ -447,7 +447,7 @@ BODY = r"""
       <div class="cfg-slot" data-cfg="notif"></div>
       <div class="panel" id="notifP">
         <div class="vhead"><h2>Notifications</h2><span class="sp"></span><span class="pill" id="npill"><span class="dot"></span>&mdash;</span></div>
-        <p class="desc">A push on this device when something needs you: one per new ask, several within a minute become one, cleared or seen items never push. Only the computer that runs the bots sends. Red radar items (a login rejected, a bot down) push at most once a day.</p>
+        <p class="desc">A push on this device when something needs you.<br>Several asks within a minute become one push; seen items never push.</p>
         <div class="row"><button class="btn primary" id="nOn">Allow notifications</button><button class="btn" id="nTest">Send test</button><button class="btn" id="nLocal" title="Shows a notification straight from this page: if this one does not appear, the browser or the OS (Windows notification settings, Focus / Do not disturb) blocks it">Test notification (local)</button><button class="btn danger" id="nOff">Turn off</button></div>
         <div class="small" id="nInfo" style="margin-top:8px"></div>
       </div>
@@ -845,7 +845,7 @@ function bcActs(b,endWord){
 /* optional bots (core/needed.py OPTIONAL): off on a first setup, "Set up with Claude" opens a chat that installs one */
 function optKey(n){const k=BOT_ALIAS[n]||n;return k==='bot-alert'?'alert-watcher':k;}
 async function optSetup(btn,k){const o=OPT_BOTS[k];if(!o)return;btn.disabled=true;btn.textContent='Starting\u2026';
-  try{const j=await post({action:'worker_request',label:'Set up: '+(botLabel(k)||k),text:o.prompt});
+  try{const j=await post({action:'worker_request',label:'Set up: '+(botLabel(k)||k),cwd:'app',text:'My request: "Set up '+(botLabel(k)||k)+'"\n\n'+o.prompt});
     if(j.ok&&j.name){toast('Started');chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
   catch(e){toast(''+e);} btn.disabled=false;btn.textContent='Set up with Claude';}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-opt]');if(b){ev.preventDefault();ev.stopPropagation();optSetup(b,b.dataset.opt);}},true);
@@ -1883,7 +1883,8 @@ const CONN_AI={gchat:'Set up Google Chat for AgentLord on this computer: follow 
   teams:'Set up Teams (Microsoft Teams) for AgentLord on this computer: follow Round 3b of INSTALL_WITH_AI.md (msteams sign-in, my Teams identity, where tasks run, which chats and people). Interview me first.',
   telegram:'Set up Telegram for AgentLord: follow Round 3c of INSTALL_WITH_AI.md (BotFather token into config/env.secret, pair code). Interview me first.'};
 async function connAi(b,id){b.disabled=true;b.textContent='Starting\u2026';
-  try{const j=await post({action:'worker_request',label:(id==='gchat'?'Google Chat':id==='teams'?'Teams':'Telegram')+' setup',text:CONN_AI[id]||CONN_AI.gchat});
+  const cn=(id==='gchat'?'Google Chat':id==='teams'?'Teams':'Telegram');
+  try{const j=await post({action:'worker_request',label:cn+' setup',cwd:'app',text:'My request: "Set up '+cn+'"\n\n'+(CONN_AI[id]||CONN_AI.gchat)});
     if(j.ok&&j.name){toast('Started');chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
   catch(e){toast(''+e);} b.disabled=false;b.textContent='Set it up with Claude';}
 function stPill(on,txtOn,txtOff,soon){return '<span class="pill '+(soon?'':on?'run':'bad')+'"><span class="dot"></span>'+(soon?'Coming soon':on?txtOn:txtOff)+'</span>';}
@@ -1969,7 +1970,7 @@ function rmWire(){const el=document.querySelector('.rm-card');if(!el)return;
   if($('rmEdit'))$('rmEdit').onclick=()=>{RM.edit=true;renderConn();};
   if($('rmBack'))$('rmBack').onclick=()=>{RM.edit=false;RM.m=null;renderConn();};
   if($('rmAi'))$('rmAi').onclick=async()=>{const b=$('rmAi');b.disabled=true;b.textContent='Starting\u2026';
-    try{const j=await post({action:'worker_request',label:'Remote machine setup',text:RM_AI});
+    try{const j=await post({action:'worker_request',label:'Remote machine setup',cwd:'app',text:'My request: "Set up the remote machine"\n\n'+RM_AI});
       if(j.ok&&j.name){toast('Started');chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
     catch(e){toast(''+e);} b.disabled=false;b.textContent='Set it up with Claude';};
   if($('rmTest'))$('rmTest').onclick=async()=>{RM.msg='testing\u2026';$('rmMsg').textContent=RM.msg;const j=await post(Object.assign({action:'remote_test'},RM.edit?rmBody():{}));RM.ok=!!j.ok;RM.msg=j.msg||'';renderConn();};

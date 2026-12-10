@@ -1175,6 +1175,8 @@ class Handler(BaseHTTPRequestHandler):
                     if d is None and path == "/api/chat":  # 2026-12-07: the synced copy
                         self._json(activity.chat_synced(act_cfg(), "laptop", nm, after or None))
                     else:
+                        if d is not None and path == "/api/chat":  # 2026-12-10: no stale stuck card in the cached list
+                            activity.patch_stuck(_remote["data"], nm, d)
                         self._json(d if d is not None else {"error": "laptop unreachable: " + err})
                 elif path == "/api/chat":
                     self._json(activity.chat(act_cfg(), nm, after or None, limit=max(20, min(3000, int(re.sub(r"\D", "", (qs.get("limit") or ["80"])[0])[:4] or 80)))))
@@ -1381,7 +1383,7 @@ class Handler(BaseHTTPRequestHandler):
                 # request goes to the laptop (a phone card's context is built here and sent along).
                 what = " ".join(str(body.get("text") or "").split())[:80]
                 if laptop_active():
-                    fb = {k: body[k] for k in ("action", "text", "from", "chat_reply", "label") if k in body}
+                    fb = {k: body[k] for k in ("action", "text", "from", "chat_reply", "label", "cwd") if k in body}
                     if body.get("from") and body.get("host") != "laptop":
                         ctx = activity.worker_context(act_cfg(), str(body["from"]))
                         if not ctx:
@@ -1400,7 +1402,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if action in ("session_send", "needs_clear", "chat_post", "session_resume", "order_rename", "msg_delete") and body.get("host") == "laptop":
                 # 2026-12-04: a laptop card: the laptop types it / stores the dismissal (and logs it there)
-                fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg") if k in body}
+                fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg", "bypass", "stuck") if k in body}
                 d, err = laptop_call("/api/action", fb)
                 if d is None and action == "session_resume":
                     # 2026-12-07: the laptop is unreachable: move the order here from the synced copy and resume it
@@ -1426,8 +1428,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if action == "session_resume":
                 sname = str(body.get("name", ""))
-                ok2, msg = activity.resume(act_cfg(), sname, str(body.get("text") or "")[:8000] or None)
-                record(sname, "resumed (same conversation)" if ok2 else "resume FAILED (" + msg[:80] + ")", "dashboard")
+                byp = body.get("bypass") is True  # 2026-12-10: "Allow everything for this chat" (owner's own chats)
+                ok2, msg = activity.resume(act_cfg(), sname, str(body.get("text") or "")[:8000] or None, bypass=byp)
+                record(sname, ("restarted in bypass mode (same conversation)" if byp else "resumed (same conversation)") if ok2
+                       else "resume FAILED (" + msg[:80] + ")", "dashboard")
                 self._json({"ok": ok2, "msg": msg})
                 return
             if action == "chat_post":

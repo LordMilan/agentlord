@@ -164,6 +164,30 @@ button.mic-btn.on{color:#fff;background:#d33!important;animation:micp 1.2s infin
 .lgb-st.signed_in{color:#16a34a}.lgb-st.failed{color:#dc2626}
 .lgb-num{font:800 18px/1 var(--mono,monospace);padding:4px 8px;border-radius:6px;background:var(--accent);color:#fff}
 .lgb-ok{font-size:18px}.lgb-bad{font:800 13px/18px var(--mono,monospace);width:18px;text-align:center;border-radius:50%;background:#dc2626;color:#fff}
+/* 2026-12-10 start progress: Start/Send -> first reply, one row per step (dashboard/startprog.py) */
+.stp{margin:10px auto 6px;max-width:520px;width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface);font-size:13.5px}
+.stp-h{display:flex;align-items:center;gap:8px;font-weight:650;margin-bottom:6px}
+.stp-h .stp-tot{margin-left:auto;font:600 12px/1 var(--mono,monospace);color:var(--muted)}
+.stp ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.stp li{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;color:var(--muted)}
+.stp li.run,.stp li.stuck,.stp li.fail{color:var(--text);font-weight:600}
+.stp li.done{color:var(--text)}
+.stp .ic{width:16px;height:16px;display:grid;place-items:center;font-size:12px}
+.stp li.done .ic{color:#16a34a}.stp li.fail .ic{color:#dc2626}.stp li.stuck .ic{color:var(--warn,#f59e0b)}
+.stp li.wait .ic::before{content:'';width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor;opacity:.6}
+.stp .sec{font:600 11.5px/1 var(--mono,monospace);color:var(--muted);font-variant-numeric:tabular-nums}
+.stp .det{grid-column:2/4;font-weight:400;font-size:12px;color:var(--muted);margin-top:-3px}
+.stp-f{margin-top:8px;padding:7px 9px;border-radius:6px;border-left:3px solid #ef4444;background:color-mix(in srgb,#ef4444 8%,transparent);font-size:12.5px;line-height:1.45}
+.stp-f b{display:block;margin-bottom:2px}
+.stp-n{margin-top:7px;font-size:12px;color:var(--muted)}
+.stp-fun{margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);display:flex;flex-direction:column;gap:5px}
+.stp-line{font-weight:600;font-size:13px;color:var(--accent);transition:opacity .25s}
+.stp-tip{font-size:12.5px;line-height:1.45;color:var(--muted);min-height:2.9em;transition:opacity .25s}
+.stp-tip b{color:var(--text)}
+.stp-line.out,.stp-tip.out{opacity:0}
+@media (prefers-reduced-motion:reduce){.stp-line,.stp-tip{transition:none}}
+.pv-st .spin{width:9px;height:9px;border-width:1.5px;margin-right:4px;vertical-align:-1px}
+body.pane .stp{margin:6px auto 4px;padding:7px 9px;font-size:12.5px}
 /* 2026-12-10 stuck-screen card: Claude waits on an interactive screen in its terminal */
 .stk{display:flex;flex-direction:column;gap:7px;max-height:46vh;overflow:auto}
 .stk-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;line-height:1.35}
@@ -181,6 +205,8 @@ button.mic-btn.on{color:#fff;background:#d33!important;animation:micp 1.2s infin
 .stk-o .btn.on{outline:2px solid var(--accent)}
 .stk-f{display:flex;gap:6px}
 .stk-f input{flex:1;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+.stk-bp{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--border)}
+.stk-rules{font-size:12.5px;color:var(--accent);text-decoration:underline;cursor:pointer}
 .stk-st{font-size:12px;color:var(--muted);min-height:0}
 .stk-st:empty{display:none}
 .stk-st.ok{color:#16a34a}.stk-st.bad{color:#dc2626}
@@ -581,6 +607,69 @@ function cfgGoBack(){
   chatClose(true); cfgShow(b.page);
 }
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-cfgback]');if(!b)return;e.preventDefault();cfgGoBack();});
+/* 2026-12-10 start progress: from Start/Send until Claude's first reply the chat shows the steps (server
+   dashboard/startprog.py, field "start" of /api/chat): a spinner + seconds on the running step, polled every 1.5 s
+   ONLY while it starts (max 3 min), a plain failure line with the next step, the stuck card when a screen waits. */
+const STP_SEEN={};
+/*@@TIPS@@*/
+/* game-loading feel (2026-12-10): a friendly line every ~3 s, a tip every ~6 s (random order, no repeat until all shown) */
+const STPF={line:0,tip:'',bag:[],n:0};
+function stpNextTip(){if(!STPF.bag.length){STPF.bag=STP_TIPS.slice();for(let i=STPF.bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[STPF.bag[i],STPF.bag[j]]=[STPF.bag[j],STPF.bag[i]];}}
+  STPF.tip=STPF.bag.pop();}
+if(typeof STP_TIPS!=='undefined'&&STP_TIPS.length)stpNextTip();
+function stpFunHtml(){return '<div class="stp-fun"><div class="stp-line" id="stpLine">'+esc(STP_LINES[STPF.line%STP_LINES.length])+'</div>'+
+  '<div class="stp-tip" id="stpTip"><b>Tip:</b> '+esc(STPF.tip)+'</div></div>';}
+function stpSwap(id,html){const el=document.getElementById(id);if(!el)return;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){el.innerHTML=html;return;}
+  el.classList.add('out');setTimeout(()=>{el.innerHTML=html;el.classList.remove('out');},250);}
+function stpFunTick(){STPF.n++;
+  if(STPF.n%3===0){STPF.line++;stpSwap('stpLine',esc(STP_LINES[STPF.line%STP_LINES.length]));}
+  if(STPF.n%6===0){stpNextTip();stpSwap('stpTip','<b>Tip:</b> '+esc(STPF.tip));}}
+function stpLocal(){const n=Math.floor(Date.now()/1000);return {active:true,local:true,t:n,elapsed:0,steps:[
+  {key:'saved',label:'Request saved',state:'done',secs:0},{key:'worker',label:'Starting worker',state:'run',secs:0,detail:'waiting for the Team Requests bot'},
+  {key:'claude',label:'Claude starting',state:'wait',secs:0},{key:'reading',label:'Reading your setup',state:'wait',secs:0}]};}
+function stpAge(p){return p&&p.at?Math.max(0,Math.floor((Date.now()-p.at)/1000)):0;}
+function stpShort(p){
+  if(!p||!(p.active||p.fail))return '';
+  if(p.fail)return 'Start failed: '+p.fail.title;
+  const c=(p.steps||[]).find(x=>['run','stuck','fail'].includes(x.state)); if(!c)return '';
+  return c.state==='stuck'?'Waiting on a screen':c.label+' \u00b7 '+(c.secs+stpAge(p))+'s';
+}
+function stpHtml(p){
+  if(!p||!(p.active||p.fail))return '';
+  const a=stpAge(p), ic={done:'\u2713',fail:'\u2715',stuck:'!',run:'<span class="spin" aria-hidden="true"></span>',wait:''};
+  let h='<div class="stp" id="stp" role="status" aria-live="polite"><div class="stp-h">'+(p.fail?'Could not start':p.stuck?'Claude is waiting on a screen':'Starting your chat\u2026')+
+    '<span class="stp-tot" data-stpt="'+(p.elapsed||0)+'">'+((p.elapsed||0)+(p.fail?0:a))+'s</span></div><ol>';
+  (p.steps||[]).forEach(x=>{const run=x.state==='run';
+    h+='<li class="'+x.state+'"><span class="ic">'+(ic[x.state]||'')+'</span><span>'+esc(x.label)+'</span><span class="sec"'+(run?' data-stps="'+x.secs+'"':'')+'>'+
+      (x.state==='wait'?'':(x.secs+(run?a:0))+'s')+'</span>'+(x.detail&&x.state!=='done'?'<span class="det">'+esc(x.detail)+'</span>':'')+'</li>';});
+  h+='</ol>';
+  if(p.fail)h+='<div class="stp-f"><b>'+esc(p.fail.title)+'</b>'+esc(p.fail.next||'')+'</div>';
+  else if(p.stuck)h+='<div class="stp-n">Answer the card below and it goes on.</div>';
+  else if((p.elapsed||0)+a>180)h+='<div class="stp-n">Taking longer than usual. It keeps going; this view refreshes every few seconds.</div>';
+  if(!p.fail&&!p.stuck)h+=stpFunHtml();
+  return h+'</div>';
+}
+/* tick the seconds once a second without re-rendering the chat; fast poll while starting */
+let STP_TICK=null;
+function stpTick(){
+  const live=CH.start&&CH.start.active&&!CH.start.fail&&CH.mode!=='person';
+  if(!live){clearInterval(STP_TICK);STP_TICK=null;return;}
+  if(!STP_TICK)STP_TICK=setInterval(()=>{const p=CH.start,el=document.getElementById('stp');if(!p||!el){stpTick();return;}
+    const a=stpAge(p);el.querySelectorAll('[data-stps]').forEach(x=>x.textContent=(+x.dataset.stps+a)+'s');
+    const t=el.querySelector('[data-stpt]');if(t)t.textContent=(+t.dataset.stpt+a)+'s';stpFunTick();stpRow();},1000);
+}
+function stpRow(){  // the open chat's row in the chat list follows the strip
+  const w=wsOf(CH.name,CH.host)[0]; if(!w)return; const v=stpShort(CH.start);
+  if(!v&&!w.startp)return;
+  const r=document.querySelector('.rc[data-k="o:'+CSS.escape((CH.host||'')+':'+CH.name)+'"] .rc-pv');
+  w.startp=v; if(r)r.innerHTML=preview(w);
+}
+function stpFast(){  // poll every 1.5 s while a chat starts, max 3 min from when this page first saw it
+  const p=CH.start; if(!p||!p.active||p.fail||CH.mode==='person')return;
+  const k=CH.name+'@'+CH.host; STP_SEEN[k]=STP_SEEN[k]||Date.now(); if(Date.now()-STP_SEEN[k]>180000)return;
+  clearTimeout(CH.stpT); const g=CH.gen; CH.stpT=setTimeout(()=>{if(g===CH.gen&&chLive())chPoll(false);},1500);
+}
 function chatOpen(name,host,opts){
   if(!name)return;
   // 2026-12-10: started from a settings page -> remember the page for the way back
@@ -607,7 +696,7 @@ function chatOpen(name,host,opts){
       stop:'',older:[],back:opts&&opts.back||null,ptab:opts&&opts.ptab||'timeline',tasks:opts&&opts.tasks||[]});
     $('chpInfo').hidden=true; $('chpMenu').hidden=true;
     try{CH.seen=+localStorage.getItem(seenKey())||0;}catch(e){CH.seen=0;}
-    if(opts&&opts.starting)$('chpBody').innerHTML='<div class="chp-empty">Starting a new worker...</div>'; else chSkeleton();
+    CH.start=null; if(opts&&opts.starting){CH.start=Object.assign(stpLocal(),{at:Date.now()});$('chpBody').innerHTML=stpHtml(CH.start);stpTick();} else chSkeleton();
     $('chpIn').value=(chDraft[name]||'');}
   CH.cfgBack=CH.mode==='person'?null:cfgBackOf(name);
   $('chp').hidden=false; $('chp').classList.toggle('hasback',!!CH.back); document.body.classList.add('chp-open');  // side panel: no scrim, the list stays scrollable
@@ -758,7 +847,7 @@ function chHeader(){
     else if(k==='new'){CH.newWorker=true;chHeader();chIn.focus();}});
   $('chpAsk').hidden=true;
   chTabs();
-  $('chpWork').hidden=!t.busy; $('chpWorkT').textContent='Claude is working...';
+  $('chpWork').hidden=!t.busy||!!(CH.start&&CH.start.active&&CH.mode!=='person'); $('chpWorkT').textContent='Claude is working...';
   const d=t.dialog;
   if(t.live&&t.ask&&(t.ask.questions||[]).length&&!IV_DONE.has(t.ask.id)){ivInit(t.ask);ivRender();}
   else if(stuckOf(t)){IV=null;const sk=stuckOf(t);stuckRender(sk.s,sk.t);}
@@ -948,10 +1037,21 @@ async function chPoll(full){
     CH.items=CH.items.filter(x=>!(/^tmp/.test(x.id)&&real.some(r=>msgNorm(r.text)===msgNorm(x.text)&&Math.abs((r.t||0)-(x.t||0))<=120)));
     CH.more=d.reset?d.more:CH.more; CH.live=d.live; CH.busy=d.busy; CH.dialog=d.dialog; CH.stuck=d.stuck||null; CH.ask=d.ask; CH.screen=d.screen;
     CH.resumable=!!d.resumable; CH.hint=d.hint||''; CH.stop=d.stop||''; if(d.resumed)CH.resumed=d.resumed; if(d.live)CH.starting=false;
+    const stp0=JSON.stringify(CH.start&&!CH.start.local?Object.assign({},CH.start,{at:0,t:0,elapsed:0,steps:(CH.start.steps||[]).map(x=>[x.state,x.detail])}):null);
+    CH.start=d.start?Object.assign(d.start,{at:Date.now()}):(CH.starting&&CH.start&&CH.start.local?CH.start:null);
+    if(d.start&&d.start.active&&!d.start.fail&&!d.live)CH.starting=true; else if(d.start&&d.start.fail&&!d.live)CH.starting=false;
+    const stpCh=stp0!==JSON.stringify(CH.start?Object.assign({},CH.start,{at:0,t:0,elapsed:0,steps:(CH.start.steps||[]).map(x=>[x.state,x.detail])}):null);
     const hadOrder=!!CH.order; if(d.order)CH.order=d.order; if(typeof d.label==='string')CH.label=d.label;
     chHeader();
     const now=CH.items.length+'|'+(CH.items.length?CH.items[CH.items.length-1].id:'')+'|'+CH.busy+'|'+JSON.stringify(CH.dialog)+'|'+((CH.ask||{}).id||'')+'|'+((CH.stuck||{}).sig||'');
-    if(full||now!==before||d.items.length)chRender();
+    if(full||now!==before||d.items.length||stpCh||CH.start)chRender();
+    stpTick(); stpFast(); stpRow();
+    // 2026-12-10: the list / Needs-you cards come from a cached activity copy (other host: 20-60 s); the chat poll is
+    // fresh, so a stuck card answered (from any device) or gone from the pane leaves the list at the same poll
+    try{const w=wsOf(CH.name,CH.host)[0];
+      if(w&&w.live&&(((w.stuck||{}).sig||'')!==((d.stuck||{}).sig||''))){w.stuck=d.stuck||null;
+        if(!d.stuck&&!d.dialog&&w.status==='needs you'&&w.src==='dialog'){w.status=d.busy?'working':'idle';w.question='';}
+        if(lastAct)renderList(lastAct);}}catch(e){}
   }catch(e){if(!CH.items.length)$('chpBody').innerHTML='<div class="chp-empty">'+esc(''+e)+'</div>';}
   finally{CH.loading=false;}
 }
@@ -1075,12 +1175,40 @@ function stuckRender(s,T){
       (busy?'<span class="spin" aria-hidden="true"></span>'+esc(s.kind==='login'&&o.label==='Retry'?'Retrying\u2026':'Sending\u2026'):esc(o.label)+'<span class="kh">'+esc(stkKeyHint(o))+'</span>')+'</button>';}).join('')+'</div>';
   if(s.free_text)h+='<div class="stk-f"><input id="stkIn" maxlength="3000" placeholder="'+esc(STK_PH[s.kind]||'Type an answer')+'" aria-label="Typed answer" value="'+esc(STK.draft||'')+'"'+(pend?' disabled':'')+'>'+
     '<button type="button" class="btn sm primary" id="stkGo"'+(pend?' disabled':'')+'>'+(pend&&STK.pending==='_text'?'<span class="spin" aria-hidden="true"></span> Sending\u2026':'Send')+'</button></div>';
+  // 2026-12-10: the owner's OWN chats (server: bypass_ok) can drop permission prompts for this chat altogether
+  if(s.kind==='permission'&&s.bypass)h+='<div class="stk-bp"><button type="button" class="btn sm warn" id="stkBp"'+(pend?' disabled':'')+
+    ' title="Restarts this same conversation with --dangerously-skip-permissions">Allow everything for this chat</button>'+
+    '<a href="#safety" class="stk-rules" id="stkRules">Change permission rules\u2026</a></div>';
   h+='<div class="stk-st" id="stkSt">'+esc(STK.note||'')+'</div></div>';
   el.innerHTML=h; el.hidden=false;
+  const bp=$('stkBp'); if(bp)bp.onclick=()=>stuckBypass(s,T);
+  const rl=$('stkRules'); if(rl)rl.onclick=e=>{e.preventDefault();stuckRules();};
   el.querySelectorAll('[data-si]').forEach(b=>b.onclick=()=>stuckSend(s,T,{label:s.options[+b.dataset.si].label}));
   const inp=$('stkIn'); if(inp){inp.oninput=()=>{STK.draft=inp.value;};
     inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();e.stopPropagation();$('stkGo').click();}};
     $('stkGo').onclick=()=>{const v=inp.value.trim();if(!v){inp.focus();return;}stuckSend(s,T,{text:v});};}
+}
+const BYPASS_CONFIRM='Allow everything for this chat?\n\nThis restarts the same conversation in bypass mode '+
+  '(claude --dangerously-skip-permissions): Claude will run every command, edit and web request in this chat WITHOUT '+
+  'asking you first, until the chat ends. Your Settings > Safety hard limits (if any) still apply. Other chats are not '+
+  'changed.\n\nThe command it was asking about is not run now; Claude is told to run it again if it still needs it.';
+async function stuckBypass(s,T){
+  if(!confirm(BYPASS_CONFIRM))return;
+  STK=Object.assign(STK||{},{sig:s.sig,name:T.name,pending:'_bypass',at:Date.now(),note:'Restarting in bypass mode\u2026'});
+  const b=$('stkBp'); if(b){b.disabled=true;b.innerHTML='<span class="spin" aria-hidden="true"></span> Restarting\u2026';}
+  let j=null;
+  try{j=await actPost({action:'session_resume',name:T.name,host:T.host,bypass:true});}catch(e){j={ok:false,msg:''+e};}
+  toast(j&&j.ok?'Restarting '+T.name+' with every permission allowed':'Not restarted: '+((j&&j.msg)||'error'));
+  if(j&&j.ok){CH.start=Object.assign({active:true,local:true,elapsed:0,steps:[{key:'saved',label:'Restart requested',state:'done',secs:0},
+    {key:'worker',label:'Starting worker',state:'run',secs:0},{key:'claude',label:'Claude starting',state:'wait',secs:0},
+    {key:'reading',label:'Reading your setup',state:'wait',secs:0}]},{at:Date.now()});CH.starting=true;
+    $('chpDlg').hidden=true; chRender(); stpTick(); setTimeout(()=>chPoll(false),1500);}
+  else{STK.pending=null;STK.note=(j&&j.msg)||'failed';stuckRender(s,T);}
+}
+function stuckRules(){  // Settings > Safety, where "Configure with Claude" changes the permission rules
+  try{if(PANE&&parent!==window&&typeof parent.go==='function'){parent.go('safety');return;}}catch(e){}
+  try{if(typeof go==='function'){go('safety');return;}}catch(e){}
+  location.hash='#safety';
 }
 async function stuckSend(s,T,c){
   if(STK&&STK.pending&&Date.now()-STK.at<9000)return;
@@ -1262,7 +1390,10 @@ function chSetBody(body,h){
 function chRender(){
   if(CH.mode==='person')return chRenderThreads();
   const body=$('chpBody'); const atBottom=body.scrollHeight-body.scrollTop-body.clientHeight<80;
-  const ev=chMerge();
+  const ev=chMerge(), stp=CH.mode!=='person'?stpHtml(CH.start):'';
+  if(stp&&!ev.some(e=>e.kind==='msg'&&e.party==='claude')&&ev.length<=1){body.innerHTML=ev.map(e=>evHtml(e,new Set())).join('')+stp;return;}  // no transcript yet: the strip, never an empty pane
+  if(!ev.length&&(CH.starting||(CH.live&&!CH.screen))){  // 2026-12-10: a live / starting chat with no transcript yet: the loading strip
+    body.innerHTML=stp||stpHtml(Object.assign({active:true,local:true,elapsed:0,steps:[]},{at:Date.now()}));stpTick();return;}
   if(!ev.length){body.innerHTML='<div class="chp-empty">'+(CH.screen?'No transcript found for this session. The screen:<pre style="text-align:left;white-space:pre-wrap;font:11.5px var(--mono)">'+esc(CH.screen)+'</pre>':
     CH.live?'No messages yet.':'Nothing recorded for this session.')+'</div>';return;}
   let h=CH.more?(CH.mode==='person'?'<div class="chp-more">Earlier messages are not shown.</div>':
@@ -1274,6 +1405,7 @@ function chRender(){
     h+=evHtml(e,openSys);
   });
   if(CH.chatErr&&CH.order&&CH.order.has_thread)h+='<div class="chp-more">Chat thread: '+esc(CH.chatErr)+'</div>';
+  h+=stp;
   // 2026-12-10: a settings-page chat whose worker answered and is idle: the way back to that page
   const lastM=ev.filter(e=>e.kind==='msg').pop();
   if(CH.cfgBack&&!CH.busy&&!CH.starting&&!CH.dialog&&lastM&&lastM.party==='claude'){const L=esc(CH.cfgBack.label||cfgLabel(CH.cfgBack.page));
@@ -1706,6 +1838,8 @@ function unreadOf(w){const s=seenOf(w.host,w.name);let n=0;
   if(w.reply&&w.reply.t&&w.reply.t>s&&(s||w.reply.new))n++; if(w.followup&&w.followup.t>s&&s)n++; return n;}
 function rowTime(t){if(!t)return '';const d=nptDate(t);return d===nptDate(Date.now()/1000)?nptTime(t):nptDay(t).replace(/,.*$/,'');}
 function preview(w){
+  if(w.startp)return /^Start failed/.test(w.startp)?'<span class="pv-st needs">'+esc(w.startp)+'</span>':  // 2026-12-10 start progress
+    '<span class="pv-st work"><span class="spin" aria-hidden="true"></span>'+esc(w.startp)+'</span>';
   if(w.crashed&&w.resumable&&!w.live)return '<span class="pv-st needs">Stopped by a computer restart.</span> Type to continue.';
   if(w.status==='needs you')return '<span class="pv-st needs">Waiting for you:</span> '+esc(plain(w.question||lastMsg(w).text));
   const m=lastMsg(w), hint=w.status==='working'&&w.hint?'<span class="pv-st work">'+esc(w.hint)+'</span> ':'';
@@ -1726,9 +1860,13 @@ function rowHtml(r){
     (r.unread?'<span class="rc-cnt">'+r.unread+'</span>':'')+'</div></div></div>';
 }
 const ROWS={};
+let STL_T=null; const STL_SEEN={};
 function renderList(d){
   if(!d)return;
   const ws=d.workers||[], q=clQuery.toLowerCase();
+  // 2026-12-10: a chat that is starting refreshes the list every 3 s (max 3 min per chat), so its row shows the step
+  try{const st=ws.filter(w=>w.startp||w.status==='starting').filter(w=>{const k=w.name+'@'+(w.host||'');STL_SEEN[k]=STL_SEEN[k]||Date.now();return Date.now()-STL_SEEN[k]<180000;});
+    if(st.length&&!STL_T&&typeof loadActivity==='function')STL_T=setTimeout(()=>{STL_T=null;if(document.visibilityState==='visible')loadActivity();},3000);}catch(e){}
   /* 2026-12-10 (a "waiting" was missed on a scheduled order): a scheduled run moved the order phone -> laptop while its
      chat was open on the old host's (ended) copy, so the panel never showed "Waiting for you" and replies failed.
      When the open single chat is not live on its host but the same order is live on the other one, follow it. */
@@ -1905,3 +2043,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   b.disabled=true;b.setAttribute('aria-busy','true');const body=$('chpBody'),h0=body.scrollHeight,t0=body.scrollTop;
   CH.lim=(CH.lim||80)+400;await chPoll(true);requestAnimationFrame(()=>{body.scrollTop=body.scrollHeight-h0+t0;});});
 """
+
+try:  # 2026-12-10: start-screen lines + tips (dashboard/tips.py, one editable list)
+    import tips as _tips
+    JS = JS.replace("/*@@TIPS@@*/", _tips.js())
+except Exception:
+    JS = JS.replace("/*@@TIPS@@*/", "const STP_LINES=['Getting things ready…'], STP_TIPS=[];")

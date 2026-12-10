@@ -791,6 +791,9 @@ class Handler(BaseHTTPRequestHandler):
                     d, err = phone_call(q, timeout=60)
                     if d is None and u.path == "/api/chat":  # 2026-12-07: the synced copy
                         return self._json(activity.chat_synced(ACT_CFG, "phone", nm, after or None))
+                    if d is not None and u.path == "/api/chat":  # 2026-12-10: no stale stuck card in the cached list
+                        with _phone_lock:
+                            activity.patch_stuck(_phone["data"], nm, d)
                     return self._json(d if d is not None else {"error": "phone unreachable: " + err})
                 if u.path == "/api/chat":
                     return self._json(activity.chat(ACT_CFG, nm, after or None, limit=max(20, min(3000, int(re.sub(r"\D", "", (qs.get("limit") or ["80"])[0])[:4] or 80)))))
@@ -824,7 +827,7 @@ class Handler(BaseHTTPRequestHandler):
         action = body.get("action", "")
         if action in ("session_send", "needs_clear", "chat_post", "session_resume", "order_rename", "msg_delete") and body.get("host") == "phone":
             # 2026-12-04: a phone card: the phone types it / keeps the dismissal (and logs it)
-            fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg") if k in body}
+            fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg", "bypass", "stuck") if k in body}
             d, err = phone_call("/api/action", fb, timeout=90)
             if d is None and action == "session_resume":
                 # 2026-12-07: the phone is unreachable: move the order here from the synced copy and resume it
@@ -954,8 +957,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     org = str(body.get("origin") or "")
                     org = org if re.fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", org) else "http://localhost:%d" % PORT
-                    ok, msg, wname = activity.worker_request(ACT_CFG, {"label": "Update / install AgentLord",
-                                                                      "text": updates.prompt(org)})
+                    ok, msg, wname = activity.worker_request(ACT_CFG, {"label": "Update / install AgentLord", "cwd": "app",
+                                                                      "text": 'My request: "Update / install AgentLord"\n\n'
+                                                                              + updates.prompt(org)})
                     record("dashboard", ("update with Claude: " if ok else "update with Claude FAILED: ") + msg[:80],
                            "laptop dashboard")
                     if ok:
@@ -966,8 +970,10 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "session_resume":
                 # 2026-12-04: recreate a crashed/ended session with the same Claude conversation (never automatic)
                 sname = str(body.get("name", ""))
-                ok, msg = activity.resume(ACT_CFG, sname, str(body.get("text") or "")[:8000] or None)
-                record(sname, ("resumed (same conversation)" if ok else "resume FAILED (" + msg[:80] + ")"), "laptop dashboard")
+                byp = body.get("bypass") is True  # 2026-12-10: "Allow everything for this chat" (owner's own chats)
+                ok, msg = activity.resume(ACT_CFG, sname, str(body.get("text") or "")[:8000] or None, bypass=byp)
+                record(sname, (("restarted in bypass mode (same conversation)" if byp else "resumed (same conversation)") if ok
+                               else "resume FAILED (" + msg[:80] + ")"), "laptop dashboard")
             elif action == "msg_delete":  # the owner deletes one of their messages (Chat: really deleted)
                 sname = str(body.get("name", ""))
                 ok, msg = activity.delete_message(ACT_CFG, sname, body)

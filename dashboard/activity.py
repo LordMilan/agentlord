@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import stuck  # 2026-12-10: any interactive screen a worker waits on (dashboard/stuck.py)
+import startprog  # 2026-12-10: start progress of a new worker (dashboard/startprog.py)
 import sys
 import time
 import threading
@@ -1329,6 +1330,8 @@ def worker_request(cfg, body, trust_context=False):
     lab = clean_label(body.get("label"))
     req = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "name": name, "text": text,
            "chat_reply": None if (old and cr is None) else bool(cr), "context": ctx or {}, "by": "dashboard " + cfg["host"]}
+    if body.get("cwd") == "app":  # 2026-12-10: settings / setup / update chats start IN the app folder
+        req["cwd"] = "app"
     if lab:  # names2: kept by the dashboard (orders/<ORDER>-name.txt); chat-orders ignores the extra key
         req["label"] = lab
         try:
@@ -1339,7 +1342,7 @@ def worker_request(cfg, body, trust_context=False):
     with open(p + ".tmp", "w") as f:
         json.dump(req, f, indent=1)
     os.replace(p + ".tmp", p)
-    return True, "queued: %s starts within ~30 s" % name, name
+    return True, "starting %s" % name, name
 
 
 def _links(cfg):
@@ -1371,6 +1374,22 @@ def drop_need(d, name):
             w["status"] = "idle" if w.get("live") else "ended"
         ws.append(w)
     d["workers"] = ws
+    return d
+
+
+def patch_stuck(d, name, chat):
+    """2026-12-10: a fresh /api/chat answer of a live session corrects a CACHED activity payload of the other host, so a
+    stuck card answered (from either device) or gone from the pane leaves the list at once, not after the 20-60 s cache."""
+    if not isinstance(d, dict) or not isinstance(chat, dict) or not chat.get("live") or chat.get("error"):
+        return d
+    for w in d.get("workers") or []:
+        if w.get("name") != name or not w.get("live"):
+            continue
+        w["stuck"] = chat.get("stuck") or None
+        if not chat.get("stuck") and not chat.get("dialog") and w.get("status") == "needs you" and w.get("src") == "dialog":
+            w["status"] = "working" if chat.get("busy") else "idle"
+            w["question"] = ""
+            d["needs"] = [n for n in (d.get("needs") or []) if n != name]
     return d
 
 
@@ -1462,16 +1481,21 @@ def build(cfg):
             c = _card(cfg, name, arch.get(name) or {}, "starting" if name in pend else _state(name, live, now), elive, now, host,
                       mine.get(name))
             if name in pend:
-                c.update(who=_own(), short=_own() + " · dashboard", ask=_one(pend[name][0].get("text"), 200))
+                c.update(who=_own(), short=_own() + " · dashboard", ask=_one(_promptfold.clean_ask(pend[name][0].get("text")), 200))
             c["act"] = int(elive.get(name) or 0)
             workers.append(c)
     for name, (r, picked) in pend.items():  # 2026-12-04: queued, not yet a tmux session
         if name in live or name in board or str(r.get("result", "")).startswith("failed"):
             continue
         c = _card(cfg, name, {}, "starting", live, now, host)
-        c.update(who=_own(), short=_own() + " · dashboard", ask=_one(r.get("text"), 200),
+        c.update(who=_own(), short=_own() + " · dashboard", ask=_one(_promptfold.clean_ask(r.get("text")), 200),
                  t=_iso_epoch(r.get("ts") or "") or int(now))
         workers.append(c)
+    for w in workers:  # 2026-12-10: the step a starting worker is on, for the chat list row
+        if w.get("name") in pend and w.get("status") in ("starting", "working", "idle"):
+            sp = start_progress(cfg, w["name"], live, light=w["status"] == "starting")
+            if sp and (sp["active"] or sp.get("fail")):
+                w["startp"] = startprog.short(sp)
     links = _links(cfg)
     back = {v: k for k, v in links.items()}
     for w in workers:
@@ -1775,6 +1799,14 @@ def find_transcript(cfg, name):
     if not path and cfg.get("peer"):  # synced copy: only its recorded session counts
         _tx_cache[ck] = (None, time.time())
         return None
+    if not path and name.startswith("ORDER-") and not fresh and \
+            glob.glob(os.path.join(_req_dir(cfg), "*-" + name + ".json")) + \
+            [q for q in glob.glob(os.path.join(_req_dir(cfg), "done", "*-" + name + ".json"))
+             if time.time() - os.path.getmtime(q) < 600]:
+        # 2026-12-10: a worker that is still starting (request queued / just picked, no session record yet): no
+        # costly discovery, and never cache "none" for 120 s (that hid its first messages for up to 2 minutes)
+        _tx_cache[ck] = (None, time.time(), 2)
+        return None
     if not path:  # 2. the Claude process in the pane
         rc, out = _tmux(cfg, "list-panes", "-t", "=" + name + ":", "-F", "#{pane_pid}")
         if rc == 0 and out.strip().split()[0:1] and out.strip().split()[0].isdigit():
@@ -2036,14 +2068,51 @@ def short_title(ask, n=60):
     return t[:1].upper() + t[1:] if w.isalpha() and w.islower() else t
 
 
-def resume(cfg, name, text=None):
+BYPASS_NOTE = ("(Restarted by {own} with every permission allowed for this chat (bypass mode). The command you were "
+               "asking about was NOT run: run it now if it is still needed, then carry on where you stopped.)")
+
+
+def bypass_ok(cfg, name):
+    """2026-12-10: "Allow everything for this chat" is offered only on the owner's OWN sessions (never a teammate's or
+    a group worker), and only when the conversation can be resumed."""
+    return resume_profile(cfg, name) == "owner" and bool(resume_info(cfg, name))
+
+
+def _set_bypass(cfg, name):
+    p = os.path.join(cfg["bot_dir"], "orders", name + "-session.json")
+    d = json.load(open(p))
+    d["bypass"] = True
+    d["bypass_at"] = int(time.time())
+    with open(p + ".tmp", "w") as f:
+        json.dump(d, f)
+    os.replace(p + ".tmp", p)
+
+
+def resume(cfg, name, text=None, bypass=False):
     """Recreate the tmux session <name> and resume its Claude conversation (claude --resume <id>, same
-    CLAUDE_CONFIG_DIR and cwd). Only for a session that is NOT running. Never automatic: the owner presses Resume."""
+    CLAUDE_CONFIG_DIR and cwd). Only for a session that is NOT running. Never automatic: the owner presses Resume.
+    bypass (2026-12-10, the permission stuck card's "Allow everything for this chat"): only for the owner's own
+    sessions; a running one is ended first, then resumed with --dangerously-skip-permissions (kept for later resumes)."""
     if (name or "").startswith("TEAMS-t"):  # Teams asks live on their executor; send revives them
         import teams_view
         return teams_view.send(name, str(text or (_own() + " revived this ask; wait for my next message.")))
     if not SAFE.match(name or "") or name in NOT_CLAUDE:
         return False, "bad session name"
+    if bypass:
+        if not bypass_ok(cfg, name):
+            return False, "bypass is only offered for your own chats with a saved conversation"
+        try:
+            _set_bypass(cfg, name)
+        except Exception as e:
+            return False, "could not record bypass for %s: %s" % (name, e)
+        if name in tmux_live(cfg):
+            _tmux(cfg, "kill-session", "-t", name)
+            for _ in range(20):
+                if name not in tmux_live(cfg):
+                    break
+                time.sleep(0.25)
+        _resume_rate.pop(name, None)
+        text = text or BYPASS_NOTE.format(own=_own())
     if name in tmux_live(cfg):
         return False, name + " is already running"
     if time.time() - _resume_rate.get(name, 0) < 30:
@@ -2072,6 +2141,12 @@ def resume(cfg, name, text=None):
         except Exception:
             lv = "read-only"
         p["permission"] = access.clamp(p["permission"], lv)
+    else:
+        try:  # the owner chose "Allow everything for this chat" earlier: keep it on every resume
+            if json.load(open(os.path.join(cfg["bot_dir"], "orders", name + "-session.json"))).get("bypass"):
+                p["permission"] = "bypass"
+        except Exception:
+            pass
     line = sf.launch_line(prof, cwd, cdir, extra=["--resume", sid], claude=claude, prof=p)
     with open(script, "w") as f:
         f.write("#!/bin/bash -l\ncd %s\n%s\nexport AGENT_PROFILE=%s AGENT_SESSION=%s\n%s\n"
@@ -2821,6 +2896,104 @@ def delete_message(cfg, name, body):
     return True, "removed from the dashboard (Claude already had it)" + told
 
 
+_ui_seen = {}  # name -> epoch the pane first showed Claude's prompt box (when chat-orders wrote no marker)
+
+
+def start_signals(cfg, name, live, path=None, items=None, pane=None, info=None, light=False):
+    """Real signals for startprog.progress() of an ORDER started from the dashboard, or None when it is not starting
+    (no request in the last 10 min and no resume in the last 10 min, or older than that). light = no pane read and no
+    transcript parse (chat list rows)."""
+    if not str(name).startswith("ORDER-") or cfg.get("peer"):
+        return None
+    now = time.time()
+    req = next(((r, picked) for n, r, picked in _pending(cfg) if n == name), None)
+    od = os.path.join(cfg["bot_dir"], "orders")
+    try:
+        mk = json.load(open(os.path.join(od, name + "-start.json")))
+    except Exception:
+        mk = {}
+    try:
+        res_t = json.load(open(os.path.join(od, name + "-resumed.json")))["t"]
+    except Exception:
+        res_t = 0
+    if not req and not (res_t and now - res_t < 600):
+        return None
+    sig = {"live": name in live}
+    if req:
+        r, picked = req
+        sig["req_t"] = _iso_epoch(r.get("ts") or "") or 0
+        if now - (sig["req_t"] or now) > 600:
+            return None
+        if str(r.get("result", "")).startswith("failed"):
+            sig["failed"] = str(r["result"])[8:].strip()
+        if picked or mk.get("picked"):
+            sig["picked_t"] = mk.get("picked") or _iso_epoch(r.get("at") or "") or None
+    else:
+        sig["resumed_t"] = res_t
+    try:
+        sj = json.load(open(os.path.join(od, name + "-session.json")))
+        if sj.get("started") and sj["started"] >= (sig.get("req_t") or sig.get("resumed_t") or 0) - 5:
+            sig["tmux_t"] = int(sj["started"])
+    except Exception:
+        pass
+    if res_t and not req:
+        sig["tmux_t"] = res_t
+    if mk.get("tmux"):
+        sig["tmux_t"] = mk["tmux"]
+    if sig["live"] and not sig.get("tmux_t"):
+        sig["tmux_t"] = sig.get("picked_t") or now
+    if mk.get("ready"):
+        sig["ui_t"] = mk["ready"]
+    if mk.get("sent"):
+        sig["sent_t"] = mk["sent"]
+    if sig["live"] and not light:
+        if pane is None:
+            pane = _capture(cfg, name, 60)
+        sk = stuck.detect(pane)
+        if sk:
+            sig["stuck"] = sk
+            sig["login"] = sk.get("kind") == "login"
+        plain = stuck.strip(pane)
+        if "Claude exited (" in plain:
+            sig["exited"] = True
+        ready = "Enter to confirm" not in plain and any(l.lstrip().startswith("\u276f") for l in plain.splitlines()) \
+            and not sk
+        if ready and not sig.get("ui_t"):
+            sig["ui_t"] = _ui_seen.setdefault(name, int(now))
+    if not light:
+        if path is None:
+            path = find_transcript(cfg, name)
+        if path and os.path.exists(path):
+            try:
+                sig["tx_t"] = int(os.path.getctime(path))
+            except OSError:
+                pass
+            if items is None:
+                items = parse_transcript(path)
+            t_from = (sig.get("resumed_t") or 0) if not req else 0
+            sig["tools"] = sum(1 for i in items if i.get("role") == "tool" and (i.get("t") or 0) >= t_from)
+            sig["replied"] = any(i.get("role") == "claude" and str(i.get("text") or "").strip()
+                                 and (i.get("t") or 0) >= t_from for i in items)
+            if sig.get("tools") and not sig.get("ui_t"):
+                sig["ui_t"] = sig.get("sent_t") or sig["tx_t"]
+    elif name in _ui_seen and not sig.get("ui_t"):
+        sig["ui_t"] = _ui_seen[name]
+    return sig
+
+
+def start_progress(cfg, name, live, **kw):
+    """startprog.progress() of a starting worker, else None."""
+    try:
+        sig = start_signals(cfg, name, live, **kw)
+    except Exception:
+        return None
+    if not sig:
+        return None
+    p = startprog.progress(sig, time.time())
+    p["t"] = int(time.time())
+    return p
+
+
 def _chat_raw(cfg, name, after=None, limit=80):
     """The chat view of one session: transcript items (only those after `after` when the browser has it),
     plus the live pane state (working, dialog + options)."""
@@ -2860,6 +3033,11 @@ def _chat_raw(cfg, name, after=None, limit=80):
             out["dialog"] = {"question": info["question"], "options": info.get("options") or []}
         if info.get("stuck"):
             out["stuck"] = info["stuck"]
+            if info["stuck"].get("kind") == "permission":  # 2026-12-10: owner's own chats can switch to bypass
+                try:
+                    out["stuck"] = dict(out["stuck"], bypass=bypass_ok(cfg, name))
+                except Exception:
+                    pass
         if "to navigate" in "\n".join(_capture(cfg, name, 12).splitlines()[-12:]):
             out["ask"] = pending_ask(path)
         if not path:
@@ -2868,6 +3046,9 @@ def _chat_raw(cfg, name, after=None, limit=80):
         r = last_reply(cfg, name, live)
         if r:
             items = [{"id": "saved", "t": r.get("t"), "role": "claude", "text": r["text"]}]
+    sp = start_progress(cfg, name, live, path=path, items=items) if str(name).startswith("ORDER-") else None
+    if sp and (sp["active"] or sp.get("fail")):
+        out["start"] = sp  # 2026-12-10: the chat shows the start-progress strip until the first reply
     ids = [i["id"] for i in items]
     if after and after in ids:
         sel, reset = items[ids.index(after) + 1:], False

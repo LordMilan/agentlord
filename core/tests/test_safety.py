@@ -68,11 +68,12 @@ class Defaults(Base):
         self.assertEqual(safety.launch_line("teammate", "/x", "/y", extra=["--resume", "abc"], claude=CL),
                          CL + " --permission-mode default --resume abc")
         # bridge.start_session: the owner's own sessions accept edits
-        self.assertEqual(safety.launch_line("owner", "/x", "/y", pre=["--continue"], claude=CL),
-                         CL + " --continue --permission-mode acceptEdits")
         self.assertEqual(safety.wrap("owner", "/x", "/y"), [])
         self.assertEqual(safety.claude_args("teammate"), ["--permission-mode", "default"])
         self.assertFalse(os.path.exists(safety.SETTINGS_DIR))  # no --settings file without limits
+        # 2026-12-10: the owner's own sessions get the self-tool allow rules (--settings)
+        self.assertEqual(safety.launch_line("owner", "/x", "/y", pre=["--continue"], claude=CL),
+                         CL + " --continue --permission-mode acceptEdits --settings " + safety.settings_path("owner"))
 
     def test_broken_file_means_defaults(self):
         os.makedirs(config.LOCAL)
@@ -113,7 +114,21 @@ class Modes(Base):
         p = self.prof(limits=[{"pattern": "rm -rf", "reason": "x", "kind": "command"}])
         with open(safety.claude_args("owner", p, reply=True)[-1]) as f:
             self.assertEqual(sorted(json.load(f)["hooks"]), ["Notification", "PreToolUse", "Stop", "StopFailure"])
-        self.assertNotIn("--settings", safety.claude_args("owner", self.prof(permission="default")))
+        self.assertNotIn("--settings", safety.claude_args("owner", self.prof(permission="bypass")))
+        self.assertNotIn("--settings", safety.claude_args("teammate", self.prof(permission="default")))
+
+    def test_owner_self_tool_allow_rules(self):
+        """2026-12-10: the owner's prompting workers get allow rules for the board / setup checks / dashboard GETs;
+        dashboard POSTs stay on ask; teammates get none."""
+        a = safety.claude_args("owner", self.prof(permission="default"))
+        self.assertEqual(a[2], "--settings")
+        with open(a[3]) as f:
+            perm = json.load(f)["permissions"]
+        self.assertIn("Bash(python3 order-board.py list:*)", perm["allow"])
+        self.assertIn("Bash(python3 %s list:*)" % os.path.join(safety.ROOT, "order-board.py"), perm["allow"])
+        self.assertIn('Bash(curl -s -m 10 -H "X-Dash: 1" http://localhost:*)', perm["allow"])
+        self.assertIn("Bash(curl * -d *)", perm["ask"])
+        self.assertFalse(any("curl" in r for r in safety.self_allow(owner=False)))
 
 
 class Sandbox(Base):

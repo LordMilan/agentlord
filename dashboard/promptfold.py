@@ -42,6 +42,16 @@ _FU = re.compile(r"^Follow-up from ([^:\n]{1,80}):\n?(.*)\Z", re.S)
 _REL = re.compile(r"^Related message from ([^\n]{1,80}?) in ([^\n]*?) about a PR you already own\..*?:\n(.*)\Z", re.S)
 _NOTE = re.compile(r"^Note from worker (ORDER-[0-9A-Za-z-]+) \([^)]*\): (.*)\Z", re.S)
 _WRAP = re.compile(r"^(\(.*\)|It was posted in a NEW thread .*)$")
+# 2026-12-10: a dashboard prompt that wraps the owner's words: 'My request: "<words>"' + a page / setup prompt
+# (Configure with Claude, Set up with Claude, Update / install, remote machine setup). The quote ends at the
+# closing '"' followed by a blank line (or the end).
+_MYREQ = re.compile(r'^My request: "(.*?)"[ \t]*(?:\n\s*\n|\n?\Z)', re.S)
+
+
+def my_request(text):
+    """The owner's own words of a 'My request: "..."' prompt, else None."""
+    m = _MYREQ.match((text or "").lstrip())
+    return m.group(1).strip() if m else None
 # a long prompt that is only instructions (no ask we can find): "You are ...", "Rules for workers ..."
 _PROMPT = re.compile(r"^(You are (?:a |an |(?:[^\s']{1,40} ){0,3}?[^\s']{1,40}'s |working for |the )|Rules for workers|# ?Instructions)", re.I)
 
@@ -63,7 +73,11 @@ _FOREIGN = re.compile(r"\s*NOTE: earlier messages in this thread/DM were handled
 
 
 def clean_ask(text):
-    """The real ask without the hints chat-orders appends to it (the bots-moved-hosts NOTE)."""
+    """The real ask without the hints chat-orders appends to it (the bots-moved-hosts NOTE); for a
+    'My request: "..."' dashboard prompt only the quoted words (2026-12-10)."""
+    mr = my_request(text)
+    if mr is not None:
+        return mr
     return _FOREIGN.sub("", text or "").strip()
 
 
@@ -98,12 +112,17 @@ def fold(text):
     m = _TEAMS.search(s)
     if m:
         return out("teams", _clean_who(m.group(2)), m.group(4))
+    # 1b. a dashboard prompt typed in as is: 'My request: "..."' + the page / setup prompt
+    mr = my_request(s)
+    if mr is not None:
+        return out("prompt", "", mr)
     # 2. a chat-orders task prompt (the rules file): the Message / dashboard-instruction section
     if s.startswith("You are a background worker") or ("\nMessage:\n" in s and "\nFrom: " in s) \
             or "'s instruction (from the dashboard):\n" in s:
         m = _DASH.search(s)
         if m:
-            return out("task", "", m.group(1))
+            mr = my_request(m.group(1))  # Configure / Set up with Claude: only the quoted words are the ask
+            return out("task", "", mr if mr is not None else m.group(1))
         m = _MSG.search(s)
         if m:
             f = _FROM.search(s)
