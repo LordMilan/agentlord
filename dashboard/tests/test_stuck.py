@@ -41,6 +41,8 @@ CASES = {
     "perm_legacy.txt": ("permission", {"Yes": "1"}, True),
     "trust.txt": ("trust", {"No, exit": "Enter", "Yes, I trust this folder": "Down Enter", "Cancel": "Escape"}, False),
     "bypass.txt": ("bypass", {"Yes, I accept": "Down Enter"}, False),
+    # real capture 2026-12-10 (Claude Code 2.1.341, 200 cols, temp config dir): arrow menu, no digits drawn
+    "bypass_real.txt": ("bypass", {"No, exit": "Enter", "Yes, I accept": "Down Enter", "Cancel": "Escape"}, False),
     "apikey.txt": ("api_key", {"Yes": "Up Enter", "No (recommended)": "Enter"}, False),
     "login_in_session.txt": ("login", {"Cancel": "Escape"}, False),
     "login_method.ansi": ("login", {"Cancel": "Escape"}, False),
@@ -161,5 +163,123 @@ try:
     check(A.teams_login_state("LOGIN-TEAMS-99")["phase"] == "old", "teams: an old request")
 finally:
     A.os.path.abspath = real
+
+# ---- 2026-12-10: bypass screen keys, false positives, the retry when a key did not land ----
+d = det("bypass_real.txt")
+alt = {o["label"]: o.get("alt") for o in d["options"]}
+check(alt["Yes, I accept"] == "2" and alt["No, exit"] == "1", "arrow menu: the digit is only the fallback: %s" % alt)
+check(all(stuck.valid_keys(a) for a in alt.values() if a), "alt keys are allowed keys")
+for f in ("bypass_quoted.txt", "bypass_exited.txt"):
+    check(det(f) is None, f + ": quoted / left-over dialog text is not a stuck screen")
+num = fx("bypass_real.txt").replace("❯ No, exit", "❯ 1. No, exit").replace("    Yes, I accept", "    2. Yes, I accept")
+dn = stuck.detect(num)
+check(dn and dn["kind"] == "bypass" and key(dn, "Yes, I accept") == "2", "a numbered bypass screen gets the digit")
+check(next(o for o in dn["options"] if o["label"] == "Yes, I accept")["alt"] == "Down Enter", "... arrows as fallback")
+for f in CASES:  # every fallback key is an allowed key, and differs from the main key
+    for o in det(f)["options"]:
+        if o.get("alt"):
+            check(stuck.valid_keys(o["alt"]) and o["alt"] != o.get("key"), f + ": bad alt %r" % o)
+check(det("perm_bash.txt")["options"][0].get("alt") == "Enter", "numbered menu: arrows as the fallback")
+
+# answer_stuck: a simulated Claude Code bypass screen (behaves like the real one: arrows move, Enter picks, digits do
+# nothing). The first Enter is swallowed (Claude still drawing) -> the dashboard sees the same question, reads the
+# screen again and presses the fresh key ("Enter": the cursor is already on "Yes, I accept").
+SCREEN = fx("bypass_real.txt")
+
+
+class Sim:
+    def __init__(self, drop_first_enter=False, ignore_digits=True):
+        self.cur, self.accepted, self.drop, self.dig, self.sent = 0, False, drop_first_enter, ignore_digits, []
+
+    def pane(self):
+        if self.accepted:
+            return "❯ \n" + "─" * 60 + "\n  ⏵⏵ bypass permissions on\n"
+        lines = SCREEN.replace("❯ No, exit", "  No, exit").replace("    Yes, I accept", "  Yes, I accept").split("\n")
+        lab = ["No, exit", "Yes, I accept"][self.cur]
+        return "\n".join(("  ❯ " + lab) if l.strip() == lab else (("    " + l.strip()) if l.strip() in ("No, exit", "Yes, I accept") else l)
+                         for l in lines)
+
+    def tmux(self, cfg, *a, **k):
+        if a[:1] == ("capture-pane",):
+            return 0, self.pane()
+        if a[:1] == ("send-keys",):
+            t = a[-1]
+            self.sent.append(t)
+            if t == "Down":
+                self.cur = min(1, self.cur + 1)
+            elif t == "Up":
+                self.cur = max(0, self.cur - 1)
+            elif t == "Enter":
+                if self.drop:
+                    self.drop = False
+                elif self.cur == 1:
+                    self.accepted = True
+            elif t.isdigit() and not self.dig:
+                self.cur = int(t) - 1
+                self.accepted = self.cur == 1
+        return 0, ""
+
+
+real_tmux, real_sleep, real_mark = A._tmux, A.time.sleep, A.mark_answered
+A.time.sleep = lambda s: None
+A.mark_answered = lambda n: None
+try:
+    sim = Sim()
+    A._tmux = sim.tmux
+    check(stuck.detect(sim.pane())["kind"] == "bypass", "simulator draws the real screen")
+    r, msg = A.answer_stuck({"bot_dir": "/nonexistent"}, "ORDER-0001", {"label": "Yes, I accept", "kind": "bypass"})
+    check(r and sim.accepted and sim.sent == ["Down", "Enter"] and "check it" not in msg, "plain: Down Enter (%s)" % msg)
+    sim = Sim(drop_first_enter=True)
+    A._tmux = sim.tmux
+    r, msg = A.answer_stuck({"bot_dir": "/nonexistent"}, "ORDER-0001", {"label": "Yes, I accept", "kind": "bypass"})
+    check(r and sim.accepted and sim.sent == ["Down", "Enter", "Enter"], "lost Enter: re-read, pressed Enter once more: %s"
+          % sim.sent)
+    check("pressed Enter instead" in msg, msg)
+    sim = Sim(drop_first_enter=True)
+    sim.tmux(None, "send-keys", "-t", "x", "Down")  # cursor already on "Yes" when the card was drawn on "No"
+    sim.sent = []
+    A._tmux = sim.tmux
+    r, msg = A.answer_stuck({"bot_dir": "/nonexistent"}, "ORDER-0001", {"label": "Yes, I accept", "kind": "bypass"})
+    check(r and sim.accepted, "fresh read: works from wherever the cursor is (%s, %s)" % (sim.sent, msg))
+finally:
+    A._tmux, A.time.sleep, A.mark_answered = real_tmux, real_sleep, real_mark
+
+# ---- 2026-12-10: Claude Code's grey prompt suggestion is not typed input (real capture with escapes, -e) ----
+raw = open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "fixtures", "stuck", "suggestion_box.ansi"),
+           encoding="utf-8").read()
+pl = stuck.strip(raw)
+box = [l for l in pl.splitlines() if l.lstrip().startswith("\u276f")]
+check(box and box[-1].replace("\xa0", " ").strip() == "\u276f", "suggestion dropped from the input line: %r" % box)
+check("bypass permissions on" in pl and "Worked for" in pl, "the rest of the pane is kept")
+typed = raw.replace("\x1b[2myes, check the current state", "yes, check the current state")
+check("yes, check the current state" in stuck.strip(typed), "real typed (not dim) input is kept")
+check(stuck.detect(raw) is None, "a suggestion is never a stuck screen")
+quoted = "\x1b[2m\u276f not a prompt line\x1b[0m"  # dim text elsewhere stays
+check("\u276f not a prompt line" in stuck.strip("  \x1b[1mx\x1b[0m " + quoted), "dim text off the prompt line is kept")
+
+# send_to_session: Claude took the message and drew a suggestion in the box -> done, no extra Enter
+real_tmux, real_sleep, real_alive, real_mark = A._tmux, A.time.sleep, A.claude_alive, A.mark_answered
+keys = []
+
+
+def t2(cfg, *a, **k):
+    if a[:1] == ("capture-pane",):
+        return 0, raw if "-e" in a else stuck.strip(raw).replace("\u276f\xa0", "\u276f\xa0yes, check the current state")
+    if a[:1] == ("send-keys",):
+        keys.append(a[-1])
+    return 0, ""
+
+
+real_live = A.tmux_live
+A.tmux_live = lambda cfg: {"ORDER-0001": 1}
+A._tmux, A.time.sleep, A.claude_alive, A.mark_answered = t2, (lambda s: None), (lambda *a, **k: True), (lambda n: None)
+try:
+    r, msg = A.send_to_session({"bot_dir": tempfile.mkdtemp(), "host": "laptop", "tmux": ["tmux"]}, "ORDER-0001",
+                               text="yes, check the current state")
+    check(r and msg == "sent" and keys.count("Enter") == 1 and "C-m" not in keys, "no Enter on a suggestion: %s %s"
+          % (keys, msg))
+finally:
+    A._tmux, A.time.sleep, A.claude_alive, A.mark_answered = real_tmux, real_sleep, real_alive, real_mark
+    A.tmux_live = real_live
 
 print("test_stuck: %d checks OK" % ok)

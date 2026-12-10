@@ -97,7 +97,14 @@ Claude session you run in already has a token in its environment (they started `
 `CLAUDE_CODE_OAUTH_TOKEN` set), `check` shows "Claude token of this session": ask whether to copy it, then run
 `python3 scripts/setup.py claude-token` (writes `config/env.secret`, mode 600, never prints it) instead of making them
 paste it. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
-notifications), systemd --user (Linux/WSL) for running as services. Install whatever is missing (ask once before sudo; user-level installs otherwise) and re-check.
+notifications), systemd --user (Linux/WSL) for running as services.
+
+**Missing dependencies:** `check` lists each one with the exact fix. Run `python3 scripts/setup.py deps --install`:
+it installs everything that can be installed without sudo (Node into `~/.local/share/agentlord/node` or links an
+existing nvm Node into `~/.local/bin`, Python `cryptography` with `pip --user`, Claude Code with its own user
+installer, msteams when Teams is on). It is idempotent and allowed without prompts. System packages (tmux, git,
+bubblewrap) are never installed by the setup: show the person the command `check` prints and ask them to run it.
+Then run `check` again.
 
 ### Round 1: about you
 
@@ -279,7 +286,10 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    - **Ask before risky commands (acceptEdits)** - the install default. -> `python3 scripts/setup.py safety --owner acceptEdits`
    - **Ask for everything** -> `python3 scripts/setup.py safety --owner default`
    It is saved in `config/local/safety.json` (`profiles.owner.permission`) and changes with one click in Settings > Safety
-   ("Your own sessions"). It never changes the teammate / group profiles below: those never default to bypass. Any
+   ("Your own sessions"). With bypass, the same command also pre-accepts Claude Code's one-time "Bypass Permissions
+   mode" warning in your Claude folder(s) (`"skipDangerousModePermissionPrompt": true` in `<folder>/settings.json`,
+   other settings kept), so a worker never stops (or exits) on that screen. It never changes the teammate / group
+   profiles below: those never default to bypass. Any
    chat stopped on a permission card also offers "Allow everything for this chat" for that one chat.
 5. **Worker safety** (explain the trade-off):
    - Permission mode for teammates' tasks: ask every time (safest, the default), accept edits, or skip permissions (fastest,

@@ -10,6 +10,25 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Fix: opening Settings > Connections / Knowledge / About (or any Settings tab) from a link no longer breaks the page.
+- Owner bypass: Claude's one-time "Bypass Permissions mode" warning is accepted up front in that config's
+  settings.json (owner profile only; worker start, resume, remote agents, Settings > Safety, setup), so a worker
+  never exits at it. The stuck card for that screen uses the right key, checks that the screen changed, and tries
+  the other key once if not.
+- `setup.py check` lists missing dependencies with the exact fix; `setup.py deps --install` installs the user-level
+  ones (node, Python packages, Claude Code, msteams) without sudo. Install and "Update / install with Claude" run it.
+- A chat whose Claude exited (only a shell left in its pane) is no longer "already running": Resume restarts it, and
+  with nothing saved yet it starts the same order again ("Start again" also on the start strip).
+- Archive and Delete for chats (chat menu, list row, person view, multiview): Archive hides it (Archived section to
+  restore), Delete closes it and moves its files to orders/trash/ for 7 days (transcript only if ticked).
+- A chat that never started shows as one "Could not start · Start again" row, not "0 conversations"; a live order
+  that already talks is a normal conversation (it showed as "starting" with no board entry).
+- `order-board.py` entry point added at the repo root: without it no order ever reached the board.
+- One shared loader with rotating tips while a chat, person view, Stats or the multiview picker loads.
+- Claude Code's grey prompt suggestion in the input box is never read as typed text.
+
+**Update steps:** `python3 scripts/setup.py deps --install`
+
 ## 0.2.0 (2026-12-10)
 
 - Settings > About shows the installed version and checks for updates (once a day in the background, or on

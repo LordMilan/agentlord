@@ -1400,9 +1400,10 @@ class Handler(BaseHTTPRequestHandler):
                     "ok" if d.get("ok") else "FAILED", str(d.get("msg"))[:50], what), "dashboard")
                 self._json(d)
                 return
-            if action in ("session_send", "needs_clear", "chat_post", "session_resume", "order_rename", "msg_delete") and body.get("host") == "laptop":
+            if action in ("session_send", "needs_clear", "chat_post", "session_resume", "order_rename", "msg_delete", "order_archive", "order_delete") and body.get("host") == "laptop":
                 # 2026-12-04: a laptop card: the laptop types it / stores the dismissal (and logs it there)
-                fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg", "bypass", "stuck") if k in body}
+                fb = {k: body[k] for k in ("action", "name", "text", "key", "title", "id", "msg", "bypass", "stuck", "on", "transcript",
+                                                    "force", "again") if k in body}
                 d, err = laptop_call("/api/action", fb)
                 if d is None and action == "session_resume":
                     # 2026-12-07: the laptop is unreachable: move the order here from the synced copy and resume it
@@ -1456,6 +1457,19 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Thread(target=laptop_call, args=("/api/action", {"action": "seen_mark", "items": body.get("items"),
                                                                             "mirror": 1}), daemon=True).start()
                 self._json({"ok": ok2, "msg": msg})
+                return
+            if action == "order_archive":  # 2026-12-10: Archive / Unarchive a chat (hidden, everything kept)
+                sname = str(body.get("name", ""))
+                ok2, msg = activity.archive_order(act_cfg(), sname, body.get("on") is not False)
+                record(sname, msg if ok2 else "archive FAILED (" + msg[:60] + ")", "dashboard")
+                self._json({"ok": ok2, "msg": msg, "host": "phone"})
+                return
+            if action == "order_delete":  # 2026-12-10: Delete a chat
+                sname = str(body.get("name", ""))
+                ok2, msg, ex = activity.delete_order(act_cfg(), sname, transcript=body.get("transcript") is True,
+                                                     force=body.get("force") is True)
+                record(sname, msg if ok2 else "delete FAILED (" + msg[:60] + ")", "dashboard")
+                self._json(dict(ex, ok=ok2, msg=msg, host="phone"))
                 return
             if action == "order_rename":
                 # names2: "Owner (Name)": name / rename / un-name an order or session of this host

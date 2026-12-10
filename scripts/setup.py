@@ -4,6 +4,9 @@ compound shell lines, shell variables or heredocs (each of those makes Claude Co
 Every subcommand only reads, or writes your own gitignored files under config/. Secrets are never printed.
 
   python3 scripts/setup.py check                       machine check: tools, versions, Claude login, ports, config
+                                                       (missing dependencies listed with the exact fix)
+  python3 scripts/setup.py deps [--install [id ...]]   dependencies only; --install runs the user-level fixes
+                                                       (node, cryptography, claude, msteams; no sudo, idempotent)
   python3 scripts/setup.py owner "Alex" [--tz Europe/Berlin] [--claude-dir ~/.claude]   -> config/owner.json
   python3 scripts/setup.py brand "AgentLord" [--sub "my command center"]               -> config/brand.json
   python3 scripts/setup.py conn gchat|teams|telegram on|off [--alias WORK] [--poll 20] [--notes-chat 48:notes]
@@ -113,18 +116,16 @@ def cmd_check(a):
         rows.append((("ok  " if ok else ("MISS" if need else "--  ")), what, detail))
 
     row("python", sys.version_info >= (3, 9), platform.python_version())
-    for tool, need in (("tmux", True), ("git", True), ("claude", True), ("node", False), ("bwrap", False)):
-        p = shutil.which(tool) or (os.path.expanduser("~/.local/bin/claude") if tool == "claude" and
-                                   os.path.exists(os.path.expanduser("~/.local/bin/claude")) else None)
-        ver = (_run([p, "-V" if tool == "tmux" else "--version"])[1].splitlines() or [""])[0][:60] if p else "not found"
-        row(tool, bool(p), ver, need)
+    import deps  # 2026-12-10: every dependency with the exact fix the setup runs (core/deps.py)
+    fixes = []
+    for r in deps.status():
+        if r["id"] == "msteams":
+            continue  # msteams has its own rows below (with the sign-in)
+        row(r["label"], r["ok"], r["detail"], r["need"])
+        if not r["ok"] and r["fix"]:
+            fixes.append("%s: %s%s" % (r["label"], r["fix"], "" if r["auto"] else "  (manual)"))
     chrome = next((x for x in ("google-chrome", "chromium", "chromium-browser") if shutil.which(x)), None)
     row("chrome/chromium (Teams sign-in)", bool(chrome), chrome or "not found", False)
-    try:
-        import cryptography  # noqa: F401
-        row("python cryptography (push)", True, "installed", False)
-    except ImportError:
-        row("python cryptography (push)", False, "pip install --user cryptography", False)
     sysd = shutil.which("systemctl") and _run(["systemctl", "--user", "is-system-running"])[1] in ("running", "degraded")
     row("systemd --user (services)", bool(sysd), "available" if sysd else "not available: use scripts/agentlord.sh",
         False)
@@ -176,7 +177,22 @@ def cmd_check(a):
     w = max(len(r[1]) for r in rows)
     for st, what, detail in rows:
         print("%s  %-*s  %s" % (st, w, what, detail))
+    if fixes:
+        print("\nMissing dependencies and the fix (automatic ones: python3 scripts/setup.py deps --install):")
+        for f in fixes:
+            print("  - " + f)
     return 1 if any(r[0] == "MISS" for r in rows) else 0
+
+
+def cmd_deps(a):
+    """List the dependencies (with the exact fix), or --install the automatic user-level fixes, then re-check."""
+    import deps
+    if a.install is not None:
+        for id_, ok, msg in deps.install(a.install or None):
+            print("%s %s: %s" % ("ok  " if ok else "FAIL", id_, msg))
+    rows = deps.status()
+    print(deps.report(rows))
+    return 1 if any(r["need"] and not r["ok"] for r in rows) else 0
 
 
 def session_token():
@@ -314,6 +330,11 @@ def cmd_safety(a):
         profiles[n] = p
     ok, msg = safety.save({"profiles": profiles})
     print(msg)
+    if ok and a.owner == "bypass":  # 2026-12-10: Claude's one-time bypass warning is pre-accepted (safety.save)
+        import claude_trust
+        for d in safety.owner_config_dirs():
+            print("bypass warning pre-accepted in", claude_trust.settings_file(d) if claude_trust.bypass_accepted(d)
+                  else claude_trust.settings_file(d) + " (NOT written: accept it once by hand)")
     return 0 if ok else 1
 
 
@@ -712,6 +733,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
     sp.add_parser("check")
+    x = sp.add_parser("deps")
+    x.add_argument("--install", nargs="*", metavar="ID", help="run the automatic fixes (all missing, or these ids)")
     x = sp.add_parser("owner")
     x.add_argument("name")
     x.add_argument("--tz")

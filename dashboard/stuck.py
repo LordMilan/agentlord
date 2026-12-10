@@ -7,6 +7,8 @@ kind: permission | trust | bypass | api_key | login | usage | context | compact 
       enter | yesno | menu
 option.key  = tmux key tokens, space separated (KEYS below): a digit for numbered menus, "Down Down Enter" for arrow
               menus, y / n, Enter, Escape.
+option.alt  = (optional) the other way to pick the same row (digit <-> arrows), sent ONCE by the dashboard when the
+              screen did not change after option.key (2026-12-10)
 option.text = a line typed into the prompt box (only for inline cases: "/compact", "/model", "continue").
 free.mode   = row (press free.key to focus the menu's text row, then type, Enter) | esc (Escape, then a normal message)
               | prompt (a normal message into the box)
@@ -19,7 +21,12 @@ The pane may be captured with escapes (tmux capture-pane -e): they are stripped 
 Login: the dashboard never handles credentials; the card explains the existing /login flow instead.
 """
 import hashlib
+import os
 import re
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "core"))
+import panetext as _panetext  # noqa: E402
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;:?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>78DEHM]")
 SEP_RE = re.compile(r"^\s*─{20,}\s*$")
@@ -43,13 +50,19 @@ YESNO_RE = re.compile(r"(?:\((?:y/n|Y/n|y/N|yes/no)\)|\[(?:y/n|Y/n|y/N)\])\s*[?:
 PERM_RE = re.compile(r"Do you want to (?:proceed|make this edit|make these edits|create|allow|run|delete|overwrite|fetch|"
                      r"use|write|apply|execute|read|access|connect|approve)\b[^?]*\?")
 
+# a plain shell prompt / our run scripts' "Claude exited (N)." at the bottom: Claude is gone, any dialog text above it is
+# only what it printed before it exited (2026-12-10: the bypass warning stayed on screen after "No, exit")
+SHELL_RE = re.compile(r"[\w.-]+@[\w.-]+:[^\n]*[$#]\s*$|^\s*(?:bash|sh|zsh)-[\d.]+[$#]\s*$|^\s*[$#%]\s*$")
+EXITED_RE = re.compile(r"^\s*Claude exited \(\-?\d+\)\.?\s*$")
+
 LOGIN_HOW = ("This session's Claude login is gone. Sign in with the usual /login flow: send /login to the Telegram bot, open "
              "the link it sends, then send /code XXXX there. It signs the whole account in again (every session on it). "
              "The dashboard never sees the password or the code. Then press Retry here.")
 
 
 def strip(text):
-    return ANSI_RE.sub("", text or "").replace("\r", "")
+    """Plain pane text; Claude Code's grey prompt suggestion after ❯ is dropped (core/panetext.py, 2026-12-10)."""
+    return _panetext.plain(text)
 
 
 def _nav(cur, to):
@@ -167,6 +180,8 @@ def _opts_from_rows(rows, esc=True, skip=()):
         if any(s in lab for s in skip):
             continue
         o = {"label": lab, "key": str(r["n"]) if r["n"] <= 9 else _nav(cur, k)}
+        if r["n"] <= 9:
+            o["alt"] = _nav(cur, k)  # tried once when the digit did not change the screen
         desc = " ".join([d2] + r["desc"]).strip()
         if desc:
             o["desc"] = desc[:200]
@@ -227,6 +242,9 @@ def _simple(region):
 
 
 def _dialog(lines):
+    tail = [l for l in lines if l.strip()][-6:]
+    if tail and (SHELL_RE.search(tail[-1]) or any(EXITED_RE.match(l) for l in tail)):
+        return None  # Claude is not running in this pane any more: nothing to answer
     seps = [i for i, l in enumerate(lines) if SEP_RE.match(l)]
     last = seps[-1] if seps else None
     region = lines[last + 1:] if last is not None else lines[-30:]
@@ -252,7 +270,8 @@ def _dialog(lines):
     labels, cur = ([], None) if rows else _arrow(region)
 
     def arrow_opts(esc=True):
-        o = [{"label": lab, "key": _nav(cur, k)} for k, lab in enumerate(labels)]
+        o = [{"label": lab, "key": _nav(cur, k), "alt": str(k + 1)} if k < 9 else {"label": lab, "key": _nav(cur, k)}
+             for k, lab in enumerate(labels)]
         if esc and re.search(r"(?i)esc to", hint):
             o.append({"label": "Cancel", "key": "Escape", "desc": "cancel"})
         return o
@@ -262,8 +281,11 @@ def _dialog(lines):
     if re.search(r"trust this folder|Do you trust the files|one you trust\?", allt):
         txt = "\n".join(l for l in body if l not in labels and not l.startswith("❯"))
         return _mk("trust", "Trust this folder?", txt, arrow_opts() if labels else _opts_from_rows(rows), hint=hint)
-    if re.search(r"Bypass Permissions mode", allt) and labels:
-        return _mk("bypass", "Accept Bypass Permissions mode?", "\n".join(body[:3]), arrow_opts(), hint=hint)
+    if re.search(r"Bypass Permissions mode", allt) and (labels or rows):
+        # 2.1.341 draws it as an arrow menu (digits do nothing there, checked live); a numbered variant gets digits
+        txt = "\n".join(l for l in body[:4] if not NUM_RE.match(l) and not l.startswith("❯") and l not in labels)
+        return _mk("bypass", "Accept Bypass Permissions mode?", txt,
+                   arrow_opts() if labels else _opts_from_rows(rows, esc=bool(re.search(r"(?i)esc to", hint))), hint=hint)
     # ---- AskUserQuestion picker ----
     if re.search(r"Type something else|←/→ to switch", allt) and rows:
         multi = any(re.match(r"^\[[ ✔xX]\]", r["raw"]) for r in rows) or "space to toggle" in hint

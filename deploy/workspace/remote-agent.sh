@@ -105,6 +105,23 @@ if changed:
     fd, t = tempfile.mkstemp(dir=os.path.dirname(f) or "."); os.write(fd, json.dumps(j, indent=2).encode()); os.close(fd)
     os.replace(t, f)
 PY
+    # bypass is only sent when the owner chose it (Settings > Safety): pre-accept Claude's one-time "Bypass Permissions
+    # mode" warning in this config dir, else the worker exits at its default "No, exit" (2026-12-10). Same key Claude
+    # writes on "Yes, I accept"; other settings kept, atomic rename.
+    if [ "$PERM" = bypass ]; then
+      python3 - "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" <<'PY' 2>/dev/null || true
+import json, os, sys, tempfile
+f = sys.argv[1]
+j = json.load(open(f)) if os.path.exists(f) and os.path.getsize(f) else {}
+if isinstance(j, dict) and j.get("skipDangerousModePermissionPrompt") is not True:
+    j["skipDangerousModePermissionPrompt"] = True
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    fd, t = tempfile.mkstemp(dir=os.path.dirname(f)); os.write(fd, (json.dumps(j, indent=2) + "\n").encode()); os.close(fd)
+    if os.path.exists(f):
+        os.chmod(t, os.stat(f).st_mode & 0o777)
+    os.replace(t, f)
+PY
+    fi
     RULES="$RULES
 
 Reply files (the .md / .need / .done / .lesson / .schedule files named in each message) go in $OUTD. Create them

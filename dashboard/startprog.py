@@ -44,9 +44,11 @@ def progress(sig, now):
         out["steps"] = [st[k] for k, _ in LABELS]
         return out
 
-    def fail(key, title, nxt):
+    def fail(key, title, nxt, again=True):
+        # again: the strip offers "Start again" (session_resume: restarts a shell-only session, or starts the order
+        # again from its saved request when Claude never wrote a transcript). Not while the bot itself is missing.
         st[key].update(state="fail", detail=title)
-        out.update(phase=key, fail={"title": title, "next": nxt})
+        out.update(phase=key, fail={"title": title, "next": nxt, "again": bool(again)})
         return fin()
 
     if s.get("replied"):
@@ -70,7 +72,8 @@ def progress(sig, now):
             if s.get("req_t") and not s.get("picked_t"):
                 return fail("worker", "The Team Requests bot has not picked the request up after %d s." % _secs(w0, now),
                             "Settings > Bots: Team Requests (chat-orders) must be running on this computer, and this "
-                            "computer must be the active one. Start it there; the request is kept and starts then.")
+                            "computer must be the active one. Start it there; the request is kept and starts then.",
+                            again=False)
             return fail("worker", "No worker session after %d s." % _secs(w0, now),
                         "Open Settings > Logs > Team Requests for the error, or press Start again.")
         return fin()
@@ -79,7 +82,7 @@ def progress(sig, now):
     # 3. Claude starting: until its prompt box
     if s.get("exited"):
         return fail("claude", "Claude exited right after it started.",
-                    "Open the session screen (menu > Screen) to read why; then Resume or start again.")
+                    "Press Start again (it restarts this chat). To see why, open the session screen (menu > Screen).")
     if s.get("login"):
         return fail("claude", "Claude is signed out on this computer.",
                     "Sign in again (Settings > Bots > Claude login, or run `claude` once and /login), then Resume.")

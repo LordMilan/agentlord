@@ -33,6 +33,8 @@ class Base(unittest.TestCase):
                    mock.patch.object(safety, "GATE_DIR", os.path.join(self.tmp, "run", "safety-gate")),
                    mock.patch.object(safety, "ALWAYS_RO_LAST", [os.path.join(self.tmp, "run", "safety-gate"),
                                                                 os.path.join(self.tmp, "run", "safety")])]
+        self.accepted = []  # never write the real ~/.claude/settings.json from a test
+        self._p.append(mock.patch.object(safety, "accept_bypass", side_effect=lambda d: self.accepted.append(d)))
         for p in self._p:
             p.start()
         os.makedirs(os.path.join(self.tmp, "config"))
@@ -313,6 +315,103 @@ class WorkerScripts(Base):
             sess = json.load(open(os.path.join(self.tmp, "orders", "ORDER-0002-session.json")))
             self.assertEqual(sess["profile"], "owner")
             self.assertIn("--permission-mode acceptEdits", open(os.path.join(self.tmp, "run-ORDER-0002.sh")).read())
+
+
+class BypassAccept(Base):
+    """2026-12-10: an owner bypass launch pre-accepts Claude's one-time bypass warning; teammate/remote never."""
+    def test_owner_bypass_launch_accepts(self):
+        safety.launch_line("owner", self.tmp, "/cfg/a", claude=CL, prof=self.prof())
+        self.assertEqual(self.accepted, ["/cfg/a"])
+
+    def test_owner_not_bypass_does_not(self):
+        safety.launch_line("owner", self.tmp, "/cfg/a", claude=CL, prof=self.prof(permission="acceptEdits"))
+        self.assertEqual(self.accepted, [])
+
+    def test_teammate_and_remote_bypass_never(self):
+        for n in ("teammate", "remote"):
+            safety.launch_line(n, self.tmp, "/cfg/a", claude=CL, prof=self.prof())
+        self.assertEqual(self.accepted, [])
+
+    def test_save_owner_bypass_accepts_every_owner_dir(self):
+        with mock.patch.object(safety, "owner_config_dirs", return_value=["/c1", "/c2"]):
+            ok, _ = safety.save({"profile": "owner", "data": self.prof()})
+            self.assertTrue(ok)
+            self.assertEqual(self.accepted, ["/c1", "/c2"])
+            safety.save({"profile": "teammate", "data": self.prof()})
+            self.assertEqual(self.accepted, ["/c1", "/c2"])
+
+
+class RemoteAgentBypass(unittest.TestCase):
+    """deploy/workspace/remote-agent.sh run: bypass pre-accepts the warning in the worker's config dir; ask does not."""
+    def run_agent(self, perm):
+        home = tempfile.mkdtemp(prefix="ra-home-")
+        self.addCleanup(shutil.rmtree, home, True)
+        os.makedirs(os.path.join(home, ".local", "bin"))
+        fake = os.path.join(home, ".local", "bin", "claude")
+        open(fake, "w").write("#!/bin/sh\necho fake-claude \"$@\" > \"$HOME/claude-args\"\n")
+        os.chmod(fake, 0o755)
+        cc = os.path.join(home, "cfg")
+        os.makedirs(cc)
+        json.dump({"model": "x"}, open(os.path.join(cc, "settings.json"), "w"))
+        env = {"HOME": home, "PATH": "/usr/bin:/bin", "AGENT_PERMISSION": perm, "AGENT_CLAUDE_CONFIG": cc,
+               "AGENT_DIR": os.path.join(home, "agent")}
+        subprocess.run(["bash", os.path.join(ROOT, "deploy", "workspace", "remote-agent.sh"), "run", home], env=env,
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return json.load(open(os.path.join(cc, "settings.json"))), open(os.path.join(home, "claude-args")).read()
+
+    def test_bypass_writes_key_keeps_others(self):
+        j, args = self.run_agent("bypass")
+        self.assertIn("--dangerously-skip-permissions", args)
+        self.assertEqual(j, {"model": "x", "skipDangerousModePermissionPrompt": True})
+
+    def test_default_does_not(self):
+        j, args = self.run_agent("default")
+        self.assertNotIn("--dangerously-skip-permissions", args)
+        self.assertEqual(j, {"model": "x"})
+
+
+class BypassFile(unittest.TestCase):
+    """claude_trust.ensure_bypass_accepted: the same key Claude writes when you press "Yes, I accept"."""
+    def setUp(self):
+        import claude_trust
+        self.ct = claude_trust
+        self.d = tempfile.mkdtemp(prefix="bypass-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_new_file(self):
+        ok, _ = self.ct.ensure_bypass_accepted(self.d)
+        self.assertTrue(ok)
+        self.assertEqual(json.load(open(os.path.join(self.d, "settings.json"))), {"skipDangerousModePermissionPrompt": True})
+        self.assertTrue(self.ct.bypass_accepted(self.d))
+
+    def test_keeps_other_keys_and_mode(self):
+        f = os.path.join(self.d, "settings.json")
+        json.dump({"model": "x", "permissions": {"allow": ["Bash(ls)"]}}, open(f, "w"))
+        os.chmod(f, 0o600)
+        self.ct.ensure_bypass_accepted(self.d)
+        j = json.load(open(f))
+        self.assertEqual(j["model"], "x")
+        self.assertEqual(j["permissions"], {"allow": ["Bash(ls)"]})
+        self.assertIs(j["skipDangerousModePermissionPrompt"], True)
+        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        self.assertEqual(self.ct.ensure_bypass_accepted(self.d)[1], "already accepted")
+        self.assertEqual([x for x in os.listdir(self.d) if x.startswith(".settings")], [])  # no temp left
+
+    def test_broken_never_raises(self):
+        open(os.path.join(self.d, "settings.json"), "w").write("{broken")
+        ok, msg = self.ct.ensure_bypass_accepted(self.d)
+        self.assertFalse(ok)
+        self.assertEqual(open(os.path.join(self.d, "settings.json")).read(), "{broken")
+
+    def test_default_dir(self):
+        old = os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        try:
+            self.assertEqual(self.ct.settings_file(None), os.path.expanduser("~/.claude/settings.json"))
+        finally:
+            if old is not None:
+                os.environ["CLAUDE_CONFIG_DIR"] = old
 
 
 if __name__ == "__main__":

@@ -1061,7 +1061,8 @@ async function refresh(){
   catch(e){if(first)$('bots').innerHTML='<div class="cdesc">Offline: '+esc(''+e)+'</div>';else toast(''+e);}
 }
 $('refreshBtn').onclick=()=>{refresh();loadActivity();};
-(function(){const h=(location.hash||'#home').slice(1).split('/')[0];go(PANE?'chats':['home','chats','needs','new','settings','bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','logs','keys','about','multi'].includes(h)?h:'home',true);})();
+@@SETJS@@
+(function(){const h=(location.hash||'#home').slice(1).split('/')[0];go(PANE?'chats':['home','chats','needs','new','settings','bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','stats','logs','keys','about','multi'].includes(h)?h:'home',true);})();
 if(!PANE){  // a multiview pane gets its activity from the parent page and needs no status (multiview.py)
 refresh(); loadActivity(); setTimeout(()=>loadGroups(),1500);
 // 30 s, only while the page is visible; catch up at once when it becomes visible again
@@ -1249,7 +1250,6 @@ if('serviceWorker' in navigator){
 }catch(e){}})();
 @@UI2JS@@
 @@MVJS@@
-@@SETJS@@
 </script>
 </body>
 </html>

@@ -1,0 +1,23 @@
+ ▐▛███▜▌   Claude Code v2.1.341
+▝▜█████▛▘  Opus 5.5 · Claude API
+  ▘▘ ▝▝    ~/projects/demo
+
+❯ My worker exited. Its screen said:
+  WARNING: Claude Code running in Bypass Permissions mode
+  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+  ❯ No, exit
+    Yes, I accept
+  enter to confirm · esc to cancel
+  Why?
+
+● That screen is Claude Code's one-time bypass warning. It was quoted here:
+  WARNING: Claude Code running in Bypass Permissions mode
+  ❯ No, exit
+    Yes, I accept
+  enter to confirm · esc to cancel
+  "No, exit" is the default, so a worker nobody answers exits there.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents
