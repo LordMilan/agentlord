@@ -32,6 +32,8 @@ Routes
                               needs_clear {name} (Clear on a Needs-you item: dashboard/needs-dismissed.json)
                               push_subscribe {sub, ua} | push_unsubscribe {endpoint} | push_test {endpoint} (2026-12-07)
   GET  /api/push              (X-Dash) VAPID public key, devices subscribed, which host sends now
+  GET  /api/update            (X-Dash) cached update check (?check=1 = git fetch now); actions update_claude
+                              (worker: update + finish / repair the install), update_now (plain pull + restart)
   2026-12-07: when the phone does not answer, its orders come from the synced copy (orders/sync/peer/phone/) and
   Resume on such an order moves it here (order_sync.adopt) and resumes it locally.
 """
@@ -61,6 +63,7 @@ import needed  # noqa: E402  core/needed.py: connectors / bots marked "Not neede
 import lessons  # noqa: E402  core/lessons.py: self-learning knowledge base (2026-12-08)
 import pushsrv  # dashboard/pushsrv.py: Web Push for Needs you (2026-12-07)
 import schedules  # noqa: E402  core/schedules.py: scheduled orders, Settings > Scheduled (2026-12-07)
+import updates  # noqa: E402  core/updates.py: Settings > About > Updates (check, update with Claude, update now)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOT_DIR = os.path.dirname(HERE)
@@ -725,6 +728,12 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
                 return self._json(lessons.view())
+            if u.path == "/api/update":  # Settings > About: cached update check; ?check=1 fetches now (X-Dash)
+                if self.headers.get("X-Dash") != "1":
+                    return self._send(403, "text/plain", "denied\n")
+                d = dict(updates.get(force=qs.get("check", [""])[0] == "1"))
+                d.pop("repo", None)
+                return self._json(d)
             if u.path == "/api/groups":  # 2026-12-05: read only; X-Dash like the POSTs (names + emails inside)
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
@@ -933,6 +942,21 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"ok": True, "msg": msg, "name": wname, "host": "laptop"})
                 record(str(body.get("from") or "new-task"), ("worker request " if ok else "worker request FAILED ") +
                        msg[:60] + " | " + " ".join(str(body.get("text") or "").split())[:80], "laptop dashboard")
+            elif action == "update_claude":  # Settings > About: a worker that updates AND finishes / repairs the install
+                if (lease_status().get("cache_active") or "laptop") != "laptop":
+                    ok, msg = False, "the phone is the active host: start it from the phone dashboard"
+                else:
+                    org = str(body.get("origin") or "")
+                    org = org if re.fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", org) else "http://localhost:%d" % PORT
+                    ok, msg, wname = activity.worker_request(ACT_CFG, {"label": "Update / install AgentLord",
+                                                                      "text": updates.prompt(org)})
+                    record("dashboard", ("update with Claude: " if ok else "update with Claude FAILED: ") + msg[:80],
+                           "laptop dashboard")
+                    if ok:
+                        return self._json({"ok": True, "msg": msg, "name": wname, "host": "laptop"})
+            elif action == "update_now":  # Settings > About: plain pull + restart (confirmed in the browser)
+                ok, msg = updates.update_now()
+                record("dashboard", ("update now: " if ok else "update now FAILED: ") + msg[:120], "laptop dashboard")
             elif action == "session_resume":
                 # 2026-12-04: recreate a crashed/ended session with the same Claude conversation (never automatic)
                 sname = str(body.get("name", ""))
@@ -996,6 +1020,7 @@ def _push_down():
 
 def main():
     threading.Thread(target=refresh_lease_status, daemon=True).start()
+    updates.start_daily(log=lambda *a: print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True))
     pushsrv.start("laptop", _push_collect, _push_down,
                   log=lambda *a: print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True))
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)

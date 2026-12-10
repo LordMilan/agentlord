@@ -6,6 +6,13 @@ You do not need to read the rest of the docs. After cloning, start Claude Code *
 Read INSTALL_WITH_AI.md and set up AgentLord for me. Interview me first.
 ```
 
+Already installed (an older version, or a setup that was never finished)? Use **Settings > About > Update / install
+with Claude** in the dashboard, or start Claude Code in this folder and paste:
+
+```
+Update AgentLord and finish setting it up. Follow the "Updating" section of INSTALL_WITH_AI.md.
+```
+
 ---
 
 ## Security model (read this first)
@@ -316,3 +323,54 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 6. Tell them in one line: "More bots can be set up later from Settings > Bots with **Set up with Claude**" (Alarm
    Triage, Push notifications, and the two-computer bots). Each opens a chat where Claude explains the bot, asks what
    it needs, installs it and ends with `python3 core/needed.py optional-on <id>`.
+
+---
+
+## Updating (and finishing or repairing an install)
+
+Used by **Settings > About > Update / install with Claude** and by "Update AgentLord and finish setting it up". The
+same steps fit three cases: an outdated install, a fresh install that was never finished, and one that stopped
+working. Explain each step in one sentence, run it yourself, verify it. The rules of the install above still apply
+(one plain command per Bash call, ask before sudo, never print a secret, never commit).
+
+**Never lose the person's work.** Everything they configured is gitignored and git never touches it:
+`config/local/`, `config/env.secret`, `config/people.json`, `config/workspaces.json`, the other `config/*.json`,
+`config/rules/`, `run/`, `orders/`. Never delete, reset or overwrite those, never `git reset --hard`, `git clean`,
+`git checkout -- .` or force anything. Keep every login (Claude config folders, the Google token file, the msteams
+sign-in, ssh keys): an update never needs a new login.
+
+1. **Where are we?** `git status --short --branch`, `git log -1 --format="%h %cI %s"`, `cat VERSION` (missing =
+   older than 0.2.0), `python3 core/updates.py check` (behind / ahead counts, new commits, local changes; offline =
+   say so and skip to step 4: finishing the install still works without the update).
+2. **Keep local changes.** Tracked files they changed (`git status --short`): `git stash push -m agentlord-update`.
+3. **Update.** `git fetch --quiet origin`, then `git pull --ff-only`. If that refuses because this copy has its own
+   commits: `git rebase origin/main` (their commits on top; on a conflict, resolve it keeping their intent, or
+   `git rebase --abort` and ask). Then `git stash pop` if you stashed in step 2; on a clash, merge by hand and keep
+   their change, and tell them. Note the old and the new `VERSION`.
+4. **Read what changed.** `CHANGELOG.md`, every version after the old one up to the new one. Do each version's
+   **Update steps** in order (new dependencies, config migrations, renamed settings). New optional bots: list them in
+   the summary; they are set up later from Settings > Bots ("Set up with Claude"), not now.
+5. **Finish or repair the install.** `python3 scripts/setup.py check` and fix every missing required item (install
+   missing tools user-level, or after asking once with sudo). Then compare with Rounds 0-6 above and finish what was
+   left half-done, asking only what is missing:
+   - owner, timezone and Claude folder written (`config/owner.json`); `python3 core/claude_login.py` says "logged in"
+     for every folder (if not: they run `claude`, then `/login`);
+   - connectors that are on in `config/connections.json` actually signed in (Settings > Connections shows
+     Connected); connectors they never wanted are marked `python3 core/needed.py off <id>` instead of failing;
+   - where workers start (`python3 scripts/setup.py workdir show`); safety saved (`config/safety.json`);
+   - only ask (AskUserQuestion, 2-4 options) for a NEW REQUIRED choice the new version introduced or a step that
+     was never answered. Do not re-run the whole interview.
+6. **Clean up an older or stuck install.** `tmux ls`: an `ORDER-*` session that sits on "Do you trust the files in
+   this folder?", a login screen or a crashed prompt, and is not working on anything, is stuck: show it to them and
+   end it with `tmux kill-session -t <name>` (the order stays on the board and can be resumed). Never kill `KEEPER`
+   or a session that is busy. Old pid files of bots that no longer run: `scripts/agentlord.sh status` shows them;
+   `scripts/agentlord.sh stop` clears them.
+7. **Test.** `python3 dashboard/tests/test_updates.py` and the other files in `dashboard/tests/` (each prints how many
+   checks passed), and `python3 scripts/privacy_scan.py` (0 hits).
+8. **Restart.** systemd --user units installed: `systemctl --user restart` the active `bot-*` units, but NEVER
+   `bot-tmux` (it holds the live Claude workers, this chat included). Otherwise `scripts/agentlord.sh restart`. Then
+   `curl -s http://localhost:8899/api/status` (or their port) must answer with JSON; retry for about
+   30 seconds. Bots that should run but do not: read their log (`run/<name>.out` or `journalctl --user -u
+   bot-<name>`), fix, restart.
+9. **Tell them, in plain words:** old version -> new version; what changed for them (3-6 bullets from CHANGELOG.md,
+   no git jargon); what you fixed or finished in the install; what still needs them (a login, a token to paste).
