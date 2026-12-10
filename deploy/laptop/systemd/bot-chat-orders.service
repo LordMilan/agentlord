@@ -1,0 +1,20 @@
+[Unit]
+Description=Chat bot bot-chat-orders (lease-gated; idles while the phone holds the lease)
+Requires=bot-tmux.service
+After=bot-tmux.service bot-host.service
+
+[Service]
+Environment=BOT_HOST=laptop
+Environment=PATH=%h/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PYTHONUNBUFFERED=1
+
+WorkingDirectory=%h/agentlord
+ExecStart=/usr/bin/python3 %h/agentlord/bots/chat_orders.py
+Restart=always
+RestartSec=10
+KillMode=process
+StandardOutput=append:%h/agentlord/chat-orders.log
+StandardError=append:%h/agentlord/chat-orders.log
+
+[Install]
+WantedBy=default.target

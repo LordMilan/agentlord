@@ -1,0 +1,6 @@
+{
+ "_doc": "Copy to config/brand.json (optional). Dashboard title; the dashboard writes edits to config/local/brand.json.",
+ "title": "AgentLord",
+ "sub": "my command center",
+ "short": "AgentLord"
+}

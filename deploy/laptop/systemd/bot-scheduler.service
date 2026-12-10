@@ -1,0 +1,13 @@
+[Unit]
+Description=Scheduler (scheduled orders from config/schedules.json -> dashboard New task requests)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/agentlord/bots/scheduler.py
+WorkingDirectory=%h/agentlord
+Restart=always
+RestartSec=30
+Environment=PATH=%h/.local/bin:%h/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

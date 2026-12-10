@@ -1,0 +1,18 @@
+[Unit]
+Description=Laptop bots dashboard on http://localhost:8899 (laptop_server.py; no watchdog, read/control only)
+After=bot-host.service
+
+[Service]
+Environment=BOT_HOST=laptop
+Environment=PATH=%h/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=%h/agentlord
+ExecStart=/usr/bin/python3 %h/agentlord/dashboard/laptop_server.py
+Restart=always
+RestartSec=5
+KillMode=process
+StandardOutput=append:%h/agentlord/laptop-dash.log
+StandardError=append:%h/agentlord/laptop-dash.log
+
+[Install]
+WantedBy=default.target

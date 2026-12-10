@@ -1,0 +1,8 @@
+{
+ "_doc": "Copy to config/connections.json. One entry per connector: the short alias shown in the dashboard, the workspace its tasks go to, how often it is polled (seconds) and whether it is on. The dashboard writes its edits to config/local/connections.json.",
+ "connections": {
+  "gchat": {"alias": "WORK", "workspace": "work", "poll_s": 20, "enabled": false},
+  "teams": {"alias": "CLIENT", "workspace": "client", "poll_s": 60, "enabled": false},
+  "telegram": {"alias": "ME", "workspace": "me", "enabled": false}
+ }
+}

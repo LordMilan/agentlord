@@ -1,0 +1,8 @@
+{
+  "skipDangerousModePermissionPrompt": true,
+  "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "command": "~/agentlord/deploy/laptop/claude-telegram-laptop/tg-hook.sh stop", "timeout": 90}]}],
+    "Notification": [{"hooks": [{"type": "command", "command": "~/agentlord/deploy/laptop/claude-telegram-laptop/tg-hook.sh notify", "timeout": 90}]}],
+    "StopFailure": [{"hooks": [{"type": "command", "command": "~/agentlord/deploy/laptop/claude-telegram-laptop/tg-hook.sh fail", "timeout": 90}]}]
+  }
+}

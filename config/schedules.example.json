@@ -1,0 +1,8 @@
+{
+ "_doc": "Copy to config/schedules.json. Recurring tasks; time is HH:MM in your timezone, days mon..sun.",
+ "schedules": [
+  {"id": "daily-summary", "title": "Daily summary", "label": "Daily summary", "group": "General",
+   "desc": "Summarise yesterday's finished tasks", "time": "09:00", "days": ["mon", "tue", "wed", "thu", "fri"],
+   "text": "Summarise the tasks finished yesterday in five lines.", "enabled": false, "same_chat": true, "host": "active"}
+ ]
+}

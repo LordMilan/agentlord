@@ -1,0 +1,6 @@
+{
+ "_doc": "Copy to config/owner.json. Your display name (used as the sender label of your own messages), your IANA timezone, and the Claude Code config dirs workers may use (account 1 = first entry). Empty list = CLAUDE_CONFIG_DIR or ~/.claude.",
+ "name": "Owner",
+ "timezone": "UTC",
+ "claude_config_dirs": []
+}

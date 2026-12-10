@@ -1,0 +1,25 @@
+{
+ "_doc": "Copy to config/bot-host.json. Single laptop: leave as is. The phone/failover options are for the optional phone module. peers: how this host reaches the other one (optional phone module; set enabled true to use it).",
+ "message": "",
+ "failover_s": 600,
+ "heartbeat_s": 60,
+ "standby_poll_s": 120,
+ "pins": {},
+ "auto_take_weekdays": false,
+ "sync": {
+  "enabled": false,
+  "mobile_cap_mb": 50,
+  "live_wifi_s": 60,
+  "live_mobile_s": 300,
+  "full_s": 300,
+  "max_out_mb": 40,
+  "small_max_kb": 512
+ },
+ "peers": {
+  "phone": {
+   "enabled": false,
+   "ssh": "phone",
+   "dir": "~/agentlord"
+  }
+ }
+}

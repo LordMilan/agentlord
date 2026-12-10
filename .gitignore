@@ -1,0 +1,60 @@
+# --- secrets ---
+# Real config and every secret stay on your machine. Only config/*.example.json is tracked.
+config/*
+!config/*.example.json
+!config/env.example
+!config/README.md
+!config/rules/
+config/rules/*
+!config/rules/example.md
+config/local/
+config/*.tmp
+# legacy locations (no longer read)
+/config.json
+alerts/config.json
+/people.json
+dashboard/.dash-token
+*.rejected
+*.rejected.*
+# --- runtime state, cursors, caches ---
+state.json
+*-state.json
+*-state.json.*
+alerts/state-*.json
+chat-orders-replies.json
+chat-orders-perms.json
+chat-orders-paused.json
+bot-host-cache.json
+bot-host.lock
+dashboard/sessions.json
+dashboard/quiet.json
+dashboard/*.log
+run/
+.stage-lease/
+*.tgz
+*.sync
+# --- logs, inbox, order files, session launchers ---
+*.log
+*.log.*
+inbox/
+orders/
+run-*.sh
+laptop/run-*.sh
+# --- backups / python cache ---
+*.bak
+*.bak*
+__pycache__/
+# --- dashboard Needs-you Clear dismissals (per host) ---
+dashboard/needs-dismissed.json
+dashboard/needs-dismissed.json.tmp
+dashboard/needs-dismissed-q.json
+dashboard/needs-dismissed-q.json.tmp
+dashboard/screens/
+chat-posted-*.jsonl
+bot-host-manual-day
+# --- ended-order archive (per host, personal data) ---
+orders/archive.json
+orders/archive.json.*
+dashboard/chat-seen.json
+dashboard/chat-hidden.json
+scripts/privacy-words.local

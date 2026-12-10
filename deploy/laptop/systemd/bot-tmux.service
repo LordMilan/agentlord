@@ -1,0 +1,14 @@
+[Unit]
+Description=tmux server for the chat-bot Claude sessions (session KEEPER keeps it alive)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+KillMode=none
+Environment=BOT_HOST=laptop
+Environment=PATH=%h/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/sh -c 'tmux has-session -t KEEPER 2>/dev/null || tmux new-session -d -s KEEPER "sleep infinity"'
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Bot lease heartbeat laptop<->phone (bot-host.py); hands over to the phone on shutdown
+After=network-online.target
+
+[Service]
+Environment=BOT_HOST=laptop
+Environment=PATH=%h/bin:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=%h/agentlord
+ExecStart=/usr/bin/python3 %h/agentlord/core/bot_host.py daemon
+ExecStop=/usr/bin/python3 %h/agentlord/core/bot_host.py shutdown
+TimeoutStopSec=120
+Restart=always
+RestartSec=10
+StandardOutput=append:%h/agentlord/bot-host.log
+StandardError=append:%h/agentlord/bot-host.log
+
+[Install]
+WantedBy=default.target

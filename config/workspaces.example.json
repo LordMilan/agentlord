@@ -1,0 +1,71 @@
+{
+ "_doc": "Copy to config/workspaces.json. A workspace = where tasks from one connection run and under which rules. executor: local (tmux on this machine) or remote (over ssh to remote.host, see deploy/workspace/remote-agent.sh). rules: inline text, or rules_file relative to config/ (default config/rules/<id>.md). envs/people/permissions.groups (prod-read, prod-full): seed the per-person permission switches of core/perms.py (edited later in the dashboard, stored in the runtime file chat-orders-perms.json). pr_link: regex of PR links workers may review. sessions: named owner Claude sessions (Telegram /use NAME, dashboard Sessions list).",
+ "workspaces": {
+  "work": {
+   "label": "WORK",
+   "connection": "gchat",
+   "cwd": "~/work",
+   "executor": "local",
+   "rules_file": "rules/example.md",
+   "pr_link": "https://github.com/example-org/[\\w.-]+/pull/\\d+",
+   "permissions": {
+    "groups": {
+     "prod-read": [
+      "alex"
+     ],
+     "prod-full": []
+    }
+   },
+   "envs": {
+    "nonprod": [
+     "dev",
+     "qa"
+    ],
+    "prod": [
+     "prod"
+    ]
+   },
+   "people": {
+    "alex": {
+     "name": "Alex Example"
+    }
+   }
+  },
+  "client": {
+   "label": "CLIENT",
+   "connection": "teams",
+   "cwd": "~",
+   "executor": "remote",
+   "session_prefix": "CLIENT-teams-",
+   "remote": {
+    "host": "remote-host.example.com",
+    "dir": "~/agentlord-remote"
+   },
+   "people": {
+    "sam": {
+     "name": "Sam Example",
+     "email": "sam@example.com"
+    }
+   },
+   "groups": {}
+  },
+  "me": {
+   "label": "ME",
+   "connection": "telegram",
+   "cwd": "~",
+   "executor": "local"
+  }
+ },
+ "sessions": {
+  "MAIN": {
+   "cwd": "~",
+   "account": "1",
+   "workspace": "me"
+  },
+  "WORK": {
+   "cwd": "~/work",
+   "account": "1",
+   "workspace": "work"
+  }
+ }
+}

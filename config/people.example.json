@@ -1,0 +1,28 @@
+{
+ "_doc": "Copy to config/people.json. owner: your own Chat user id and the Google OAuth file (env GCHAT_CREDENTIALS overrides). people: teammates whose Google Chat messages become tasks. chat_orders: spaces watched, who may ask, DMs watched, your private notes space (gchat bridge), words other bots handle.",
+ "owner": {
+  "user": "users/1000",
+  "credentials": "~/.google_workspace_mcp/credentials/owner.json",
+  "notes_name": "Notes · Claude"
+ },
+ "people": {
+  "alex": {
+   "name": "Alex Example",
+   "user": "users/1001",
+   "dm": "spaces/AAAA1"
+  }
+ },
+ "chat_orders": {
+  "spaces": {
+   "spaces/BBBB2": "Team space"
+  },
+  "senders": [
+   "alex"
+  ],
+  "dms": [
+   "alex"
+  ],
+  "notes_space": "spaces/NOTES1",
+  "ignore_words": []
+ }
+}

@@ -1,0 +1,115 @@
+{
+  "_doc": "Services shown by the phone dashboard (dashboard/server.py). match = exact argv[1] (script path) or a substring for non-python. protected = view only (no stop/start). off_flag = file in the Termux home that the phone start script honours at boot. aliases = older script paths that also count as this service. Paths: {repo} = this repo's root, ~ = home.",
+  "termux_home": "/data/data/com.termux/files/home",
+  "services": [
+    {
+      "name": "tmux-keeper",
+      "desc": "Owns the tmux server that hosts every Claude session",
+      "match": "/usr/local/bin/tmux-keeper",
+      "protected": true
+    },
+    {
+      "name": "bot-host",
+      "desc": "Laptop/phone lease: heartbeat + failover after 10 min laptop silence",
+      "match": "{repo}/core/bot_host.py",
+      "cmd": [
+        "python3",
+        "{repo}/core/bot_host.py",
+        "daemon"
+      ],
+      "cwd": "{repo}",
+      "env": {
+        "BOT_HOST": "phone"
+      },
+      "log": "bot-host.log",
+      "aliases": []
+    },
+    {
+      "name": "telegram-bridge",
+      "desc": "Telegram <-> Claude sessions",
+      "match": "{repo}/bots/telegram_bridge.py",
+      "cmd": [
+        "python3",
+        "{repo}/bots/telegram_bridge.py"
+      ],
+      "cwd": "{repo}",
+      "log": "{repo}/bridge.log",
+      "off_flag": "telegram-bridge.off",
+      "aliases": [
+        "{repo}/core/bridge.py"
+      ]
+    },
+    {
+      "name": "gchat-bridge",
+      "desc": "Notes space in Google Chat -> owner Claude sessions",
+      "match": "{repo}/bots/gchat_bridge.py",
+      "cmd": [
+        "python3",
+        "{repo}/bots/gchat_bridge.py"
+      ],
+      "cwd": "{repo}",
+      "log": "gchat-bridge.log",
+      "off_flag": "gchat-bridge.off",
+      "aliases": []
+    },
+    {
+      "name": "scheduler",
+      "desc": "Core · Scheduler: starts the scheduled orders (Settings > Scheduled) on the active host",
+      "match": "{repo}/bots/scheduler.py",
+      "cmd": [
+        "python3",
+        "{repo}/bots/scheduler.py"
+      ],
+      "cwd": "{repo}",
+      "log": "scheduler.log",
+      "off_flag": "scheduler.off",
+      "aliases": []
+    },
+    {
+      "name": "teams-requests",
+      "desc": "Teams Requests: teammates' Teams asks -> Claude worker -> reply as the owner (active host only)",
+      "match": "{repo}/bots/teams_mediator.py",
+      "cmd": [
+        "python3",
+        "{repo}/bots/teams_mediator.py"
+      ],
+      "cwd": "{repo}",
+      "log": "teams-requests.log",
+      "off_flag": "teams-requests.off",
+      "aliases": []
+    },
+    {
+      "name": "teams-keeper",
+      "desc": "Teams Login Keeper (phone): watches the Teams session copied from the laptop; Needs you before it runs out",
+      "match": "{repo}/bots/teams_keeper.py",
+      "cmd": [
+        "python3",
+        "{repo}/bots/teams_keeper.py"
+      ],
+      "cwd": "{repo}",
+      "log": "teams-keeper.log",
+      "off_flag": "teams-keeper.off",
+      "aliases": []
+    },
+    {
+      "name": "chat-orders",
+      "desc": "Teammates' Google Chat asks to the owner (not acks) -> background Claude workers, notices to Telegram",
+      "match": "{repo}/bots/chat_orders.py",
+      "cmd": [
+        "python3",
+        "{repo}/bots/chat_orders.py"
+      ],
+      "cwd": "{repo}",
+      "log": "chat-orders.log",
+      "off_flag": "chat-orders.off",
+      "aliases": []
+    },
+    {
+      "name": "dashboard",
+      "desc": "This dashboard",
+      "match": "{repo}/dashboard/server.py",
+      "protected": true,
+      "log": "phone-dash.log"
+    }
+  ]
+}
