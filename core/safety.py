@@ -219,6 +219,11 @@ def launch_line(name, cwd, config_dir, extra=(), pre=(), claude=None, prof=None)
     """The shell command line that starts Claude for the profile (used in the run-*.sh / resume scripts).
     Example (teammate default): `<claude> [pre] --permission-mode default [extra]`."""
     p = prof or profile(name)
+    try:  # 2026-12-10: a bot-started worker must never hang on "Do you trust this folder?"
+        import claude_trust
+        claude_trust.ensure_trusted(cwd, config_dir)
+    except Exception:
+        pass
     w = wrap(name, cwd, config_dir, p)
     if w and not bwrap_path():
         return "echo %s; false" % shlex.quote("Sandbox is on for profile %s but bubblewrap (bwrap) is not installed "

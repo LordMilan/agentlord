@@ -87,6 +87,11 @@ that folder, e.g. `CLAUDE_CONFIG_DIR=<folder> claude -p "reply OK"` (leave `CLAU
 `~/.claude`); it must print OK. If it does not, have the person log in (`claude`, then `/login`) and repeat before
 going on.
 
+Folder trust: Claude asks "Do you trust the files in this folder?" the first time it runs somewhere, and a worker
+started by a bot has nobody to answer it. AgentLord marks each worker's own folder trusted (in the Claude config
+that worker uses) right before starting it, locally and on the remote machine, so nothing to do here. To pre-trust
+a folder by hand: `python3 core/claude_trust.py <folder> [claude-config-folder]`.
+
 ### Round 2: where your team's asks come from (multiSelect)
 
 - **Google Chat** (spaces and DMs of a Google Workspace account)

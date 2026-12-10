@@ -79,6 +79,18 @@ case "$CMD" in
     else rm -f "$F.resume"; U=$(cat /proc/sys/kernel/random/uuid); echo "$U" > "$F"; A=(--session-id "$U"); fi
     RULES=$(sed "s/{OWNER}/$(printf '%s' "$OWNER" | sed 's/[\/&]/\\&/g')/g" "$(pick teams-rules.md)")
     if [ "$PERM" = bypass ]; then P=(--dangerously-skip-permissions); else P=(--permission-mode "$PERM"); fi
+    # nobody is at this keyboard: pre-accept "Do you trust this folder?" for THIS folder only (2026-12-10)
+    TJ="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"; TJ="${TJ:-$HOME/.claude.json}"
+    python3 - "$TJ" "$PWD" <<'PY' 2>/dev/null || true
+import json, os, sys, tempfile
+f, d = sys.argv[1], sys.argv[2]
+j = json.load(open(f)) if os.path.exists(f) else {}
+p = j.setdefault("projects", {}).setdefault(d, {})
+if not p.get("hasTrustDialogAccepted"):
+    p["hasTrustDialogAccepted"] = True
+    fd, t = tempfile.mkstemp(dir=os.path.dirname(f) or "."); os.write(fd, json.dumps(j, indent=2).encode()); os.close(fd)
+    os.replace(t, f)
+PY
     claude "${P[@]}" "${A[@]}" --settings "$(pick teams-settings.json)" --append-system-prompt "$RULES"
     echo "Claude exited ($?)."
     exec bash -l ;;
