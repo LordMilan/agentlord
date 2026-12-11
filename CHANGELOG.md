@@ -10,6 +10,8 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- The Teams card no longer says this install's keeper renews the login when that keeper is marked Not needed (another
+  AgentLord's keeper does).
 - Fix: a message from Google Chat / Telegram is never typed into a pane where Claude has exited (only the shell the
   run script leaves was there, so the text ran as a shell command). The bridge starts that session again (resuming
   its conversation) and says so; `bridge.submit` refuses to type into a shell; `wait_ready` no longer takes Claude's
