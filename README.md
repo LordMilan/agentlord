@@ -7,25 +7,75 @@ Developed by [@LordMilan](https://github.com/LordMilan).
 > runs with the example config, but setup is still manual and parts are still specific to the original setup.
 > See [docs/ROADMAP.md](docs/ROADMAP.md) for the roadmap. Not ready for general use yet.
 
-![AgentLord: the command center](docs/screenshots/02-home.png)
+![AgentLord Home in the light theme: the bots, live workers, what waits for you, and Autonomy](docs/screenshots/01-home.webp)
 
-## Features at a glance
+**Your teammates ask in Google Chat, Teams or Telegram. A Claude Code worker handles it, and only asks you when it
+has to.** Autonomy shows how often that is:
+
+![Autonomy, last 30 days: 78% of asks handled by the bots alone](docs/screenshots/02-autonomy.webp)
+
+[![Watch the 70 s promo](docs/media/agentlord-promo-poster.webp)](docs/media/agentlord-promo.mp4)
+<br>**[Watch the 70 s promo (MP4)](docs/media/agentlord-promo.mp4)** · [9:16 cut](docs/media/agentlord-promo-vertical.mp4)
+
+Every screenshot and the promo come from the built-in demo: fictional people, teams and orders. Try it yourself with
+no setup: `python3 scripts/demo.py start` (its own tmux server and temp folder; `stop` removes everything).
+
+## Install in one prompt
+
+Start Claude Code in the cloned folder and paste one line. Claude interviews you in short rounds (arrow-key pickers),
+installs what is missing, writes only your local config and tests every part.
 
 | | | |
 |---|---|---|
-| [![Install with AI](docs/screenshots/01-install-interview.png)](docs/SHOWCASE.md#install-with-ai)<br>**Install with AI** | [![Chats](docs/screenshots/04-chat.png)](docs/SHOWCASE.md#a-chat-with-its-threads)<br>**Chats and threads** | [![Interview mode](docs/screenshots/07-interview-picker.png)](docs/SHOWCASE.md#interview-mode)<br>**Interview mode** |
-| [![Multiview](docs/screenshots/09-multiview.png)](docs/SHOWCASE.md#multiview)<br>**Multiview** | [![Bots](docs/screenshots/11-settings-bots.png)](docs/SHOWCASE.md#settings-bots)<br>**Bots** | [![Connections](docs/screenshots/12-connections.png)](docs/SHOWCASE.md#settings-connections-and-the-remote-machine)<br>**Connections + remote machine** |
-| [![Safety](docs/screenshots/14-safety.png)](docs/SHOWCASE.md#settings-safety)<br>**Worker safety** | [![Phone](docs/screenshots/22-phone-chats.png)](docs/SHOWCASE.md#on-the-phone)<br>**On the phone** | [![Waiting for you](docs/screenshots/08-needs-you.png)](docs/SHOWCASE.md#waiting-for-you)<br>**Waiting for you** |
+| ![Claude checks the machine, then asks where asks come from](docs/screenshots/03-install-start.webp)<br>**1. Machine check, then where asks come from** | ![The people round: read-only, changes or full](docs/screenshots/04-install-people.webp)<br>**2. Who may ask, and how much** | ![Safety: your own sessions, teammates' sandbox and hard limits](docs/screenshots/05-install-safety.webp)<br>**3. Safety for you and for teammates** |
 
-The full tour, one section per feature: [docs/SHOWCASE.md](docs/SHOWCASE.md). Try it without any setup:
-`python3 scripts/demo.py start` (fictional data, its own tmux server and temp folder; `stop` removes everything). Regenerate every screenshot with `python3 scripts/showcase.py`.
+![Round 6: everything started and verified](docs/screenshots/06-install-done.webp)
 
-## Design principle: Claude-first
+## How an ask flows
 
-The dashboard mainly **shows** what is configured. To change something you tell Claude what you want: a highlighted
-"Tell Claude what you want" box (or "Set it up with Claude") starts a worker that interviews you and configures it
-through the dashboard's own actions. Manual forms are still there, folded away under "Edit manually" / "Fill in
-myself". Today the Safety and Projects pages and the Remote machine card work this way; the other settings pages follow.
+A teammate writes in Google Chat or Teams. The ask becomes an order with its own Claude Code worker, and you see
+every order per person:
+
+![A teammate's asks as order cards](docs/screenshots/07-ask-cards.webp)
+
+What happens next depends on the access that person has and on what Claude knows:
+
+| Answered alone | Needs you | Limited group |
+|---|---|---|
+| ![The worker reviews a PR and replies in the DM](docs/screenshots/08-story-alone.webp) | ![The worker asks you with a picker](docs/screenshots/09-story-needs-you.webp) | ![A read-only teammate's sandboxed worker answers](docs/screenshots/11-story-limited.webp) |
+| The person may ask for it and Claude knows how: it does the work and replies in the thread as you. Nobody waited. | A prod delete by someone at level "changes": the worker asks you. It lands in **For you**; one tap answers it. | A read-only support teammate: the worker runs sandboxed, answers within her rules and changes nothing. |
+| | ![Your answer goes to the worker, the reply to the thread](docs/screenshots/10-story-answered.webp) | |
+| | Your answer goes to the worker; the result is posted in the teammate's thread. | |
+
+The rules behind it are visible per person (level, prod read / write / release, sandbox, hard limits, what the worker
+can reach), and lessons learned from your answers keep the next ask from needing you:
+
+| | |
+|---|---|
+| ![Who has what access](docs/screenshots/12-access-rules.webp)<br>**Groups & access** | ![A lesson learned from your answer](docs/screenshots/13-knowledge.webp)<br>**Knowledge: lessons learned** |
+
+## Features
+
+| | | |
+|---|---|---|
+| ![Multiview](docs/screenshots/14-multiview.webp)<br>**Multiview**: every live chat side by side | ![Start progress](docs/screenshots/15-start-progress.webp)<br>**Start progress**: each step of a new worker, with tips | ![A stuck permission prompt answered from the chat](docs/screenshots/16-stuck-screen.webp)<br>**Stuck screens**: answer any prompt from the chat |
+| ![Schedules](docs/screenshots/17-schedules.webp)<br>**Schedules**: recurring tasks in the same chat | ![Stats](docs/screenshots/18-stats.webp)<br>**Stats**: alone vs needed you, per person and source | ![Phone](docs/screenshots/27-phone-needs-you.webp)<br>**Phone**: installable app with push |
+
+## Configuration and rules: everything customizable
+
+Every settings page mainly **shows** what is configured. To change something you tell Claude in the
+**Configure with Claude** box: it asks if unsure, makes the change through the dashboard's own actions and tells you
+what changed. The manual forms are still there, folded away.
+
+| | |
+|---|---|
+| ![Configure with Claude on the Notifications page](docs/screenshots/19-configure-with-claude.webp)<br>**Configure with Claude** on every page | ![Claude configured worker safety](docs/screenshots/20-claude-configured.webp)<br>**What Claude changed**, as a before/after table |
+| ![Safety](docs/screenshots/21-safety.webp)<br>**Safety**: your own sessions (bypass or ask), teammates sandboxed, hard limits | ![Rules and reply style](docs/screenshots/22-reply-styles.webp)<br>**Rules and reply styles** per group and connection |
+| ![Connections](docs/screenshots/23-connections.webp)<br>**Connections**: Google Chat, Teams, Telegram, remote machine | ![Notifications](docs/screenshots/24-notifications.webp)<br>**Notifications**: Web Push for Needs you |
+| ![Home in the neon theme](docs/screenshots/25-home-neon.webp)<br>**Themes**: light, dimmed, neon | ![About: updates available, Update / install with Claude](docs/screenshots/26-about-update.webp)<br>**About**: Update / install with Claude |
+
+Regenerate every screenshot with `python3 scripts/showcase.py` (it checks each page with the privacy scan first). The
+full tour: [docs/SHOWCASE.md](docs/SHOWCASE.md).
 
 ## What it does
 

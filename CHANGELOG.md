@@ -21,6 +21,11 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 - `setup.py check` on a fresh install says "Next step: ..." for the Claude login / token still to do (rows `next`),
   not a red failure.
 - Alarm Triage, which ships no script yet, is labelled "Claude writes it for you" on its card.
+- Docs: new showcase in the README (light theme, Autonomy up top, install in one prompt, how an ask flows: answered
+  alone / needs you / limited group, features, configuration and rules) with 28 new WebP screenshots and a 70 s promo
+  video (`docs/media/`). The demo gains a read-only teammate (Maya), an ask that needed you, a stuck permission prompt,
+  `config/safety.json`, a fake Google Chat so chats show their threads, a git history so About shows available
+  updates, and a `starting` command; `scripts/showcase.py` takes the new shot list.
 
 - The Teams card no longer says this install's keeper renews the login when that keeper is marked Not needed (another
   AgentLord's keeper does).
