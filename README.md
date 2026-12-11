@@ -14,9 +14,9 @@ has to.** Autonomy shows how often that is:
 
 ![Autonomy, last 30 days: 78% of asks handled by the bots alone](docs/screenshots/02-autonomy.webp)
 
-[![AgentLord in 15 seconds: an ask answered alone, one that needs you, Autonomy, a stuck prompt answered from the chat](docs/media/agentlord-teaser.webp)](https://lordmilan.github.io/agentlord/)
+[![AgentLord in 12 seconds: asks land in chat, become orders, get answered alone or with one tap](docs/media/agentlord-teaser.webp)](https://lordmilan.github.io/agentlord/)
 
-**[▶ Watch the 70 s promo with sound](https://lordmilan.github.io/agentlord/)**
+**[▶ Watch the promo with sound](https://lordmilan.github.io/agentlord/)**
 
 Every screenshot and the promo come from the built-in demo: fictional people, teams and orders. Try it yourself with
 no setup: `python3 scripts/demo.py start` (its own tmux server and temp folder; `stop` removes everything).
