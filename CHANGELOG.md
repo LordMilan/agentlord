@@ -10,6 +10,8 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Docs: the promo is now a 39 s launch trailer (fast beat-synced cuts, punch-ins on the real UI, new voiceover);
+  the README teaser and the posters come from the new cut.
 - Fix (Microsoft Teams ONLY install, reported by a tester): a dashboard **New task** sat on "Starting worker" and
   timed out after about 90 s. `bots/chat_orders.py` is the dashboard's **task runner** (New task, Continue,
   schedules), but without Google Chat it never ran: `core/people.py` exited when `config/people.json` was missing,
