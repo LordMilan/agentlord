@@ -135,7 +135,7 @@ def send(sub, data, ttl=86400, urgency="high", topic=None, timeout=20):
 
 
 def main(a):
-    if a[:1] == ["genkeys"]:
+    if a[:1] in (["genkeys"], ["gen"]):  # 2026-12-11: the install guide said `gen`; both work
         if config.get("VAPID_PRIVATE_KEY"):
             print("VAPID keys already in config/env.secret; not replaced")
             return 0

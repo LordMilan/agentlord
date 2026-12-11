@@ -38,6 +38,8 @@ run/
 *.log.*
 inbox/
 orders/
+# test fixtures are code, not order files (2026-12-11: they were never committed)
+!dashboard/tests/fixtures/*/orders/
 run-*.sh
 laptop/run-*.sh
 # --- backups / python cache ---

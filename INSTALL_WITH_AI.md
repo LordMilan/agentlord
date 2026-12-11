@@ -209,7 +209,8 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    **Only if it says "not signed in"**: ask them to run `! msteams login` in this chat (a browser opens; they approve
    with Authenticator; the number also shows in the dashboard's "Waiting for you"). Already signed in (an earlier
    setup, or another install on this computer): skip the login.
-   **Another AgentLord install on this computer already keeps this Teams login alive?** Two login keepers refreshing
+   **Another AgentLord install on this computer already keeps this Teams login alive?** (`teams-install` and `check`
+   say so when they see its keeper running; you do not have to ask.) Two login keepers refreshing
    one session log each other out. Use the same login (nothing to copy: msteams keeps it in `~/.teams-mcp-server`,
    shared by both installs) and switch this install's keeper off: `python3 core/needed.py off teams-keeper` before
    starting. `scripts/agentlord.sh` then never starts it and the dashboard shows it grey "Not needed"; the other
@@ -307,7 +308,7 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 
 ### Round 5: extras (multiSelect)
 
-- **Push notifications** to the browser/phone app (generate VAPID keys with `python3 core/webpush.py gen` into
+- **Push notifications** to the browser/phone app (generate VAPID keys with `python3 core/webpush.py genkeys` into
   `config/env.secret`; `pip install --user cryptography` if missing).
 - **Run as services** (systemd --user units from `deploy/laptop/systemd/`, paths adjusted to this folder; ask first).
   Install ONLY the units of the core path they chose: `bot-dashboard` + `bot-tmux`, `bot-chat-orders` + `bot-gchat`
@@ -319,7 +320,8 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 - **Install the dashboard as an app** (explain: open http://localhost:8899 in Chrome/Edge, install icon).
 - **Daily summary schedule** (example schedule).
 - **Phone as backup host** (optional module, Android + Termux: point them to the phone guide; it is set up separately).
-  Not chosen: `python3 core/needed.py off phone`.
+  Always offer it in this round. Not chosen: `python3 core/needed.py off phone` (otherwise the dashboard keeps
+  showing the phone as a part that is still to be set up).
 
 ### Round 6: start and verify
 

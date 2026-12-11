@@ -121,6 +121,48 @@ class SetupSafety(Copy):
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertIn("--yes", r.stdout)
 
+    def test_route_folder_equal_to_default_is_listed_once(self):
+        """2026-12-11: owner without --claude-dir, then `workdir default ... --config-dir ~/.claude` while
+        CLAUDE_CONFIG_DIR=~/.claude: owner.json got the same folder twice."""
+        home = tempfile.mkdtemp(prefix="fi-home-")
+        try:
+            os.makedirs(os.path.join(home, ".claude")); os.makedirs(os.path.join(home, "proj"))
+            env = dict(self.env, HOME=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"))
+            self.assertEqual(self.run_("owner", "Alex", "--tz", "UTC", env=env).returncode, 0)
+            r = self.run_("workdir", "default", os.path.join(home, "proj"), "--config-dir", "~/.claude", env=env)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(self.j("owner")["claude_config_dirs"], [os.path.join(home, ".claude")])
+            o = self.j("owner"); o["claude_config_dirs"] = ["~/.claude", os.path.join(home, ".claude")]
+            with open(os.path.join(self.tmp, "config", "owner.json"), "w") as f:
+                json.dump(o, f)
+            code = "import sys;sys.path.insert(0,%r);import config;print(len(config.claude_dirs()))" % \
+                os.path.join(self.tmp, "core")
+            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env).stdout
+            self.assertEqual(out.strip(), "1")  # an existing duplicate counts once
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
+    def test_check_accepts_its_own_dashboard_on_the_port(self):
+        import socket as so
+        srv = so.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1); port = srv.getsockname()[1]
+        os.makedirs(os.path.join(self.tmp, "run", "pids"), exist_ok=True)
+        os.makedirs(os.path.join(self.tmp, "dashboard"), exist_ok=True)
+        fake = os.path.join(self.tmp, "dashboard", "laptop_server.py")
+        with open(fake, "w") as f:
+            f.write("import time\ntime.sleep(120)\n")
+        p = subprocess.Popen([sys.executable, "dashboard/laptop_server.py"], cwd=self.tmp)
+        try:
+            env = dict(self.env, DASH_PORT=str(port))
+            line = lambda: [x for x in self.run_("check", env=env).stdout.splitlines() if "dashboard port" in x][0]
+            first = line()
+            self.assertTrue(first.startswith("MISS"), first)  # someone else's server on the port
+            with open(os.path.join(self.tmp, "run", "pids", "dashboard.pid"), "w") as f:
+                f.write(str(p.pid))
+            second = line()
+            self.assertTrue(second.startswith("ok") and "this AgentLord" in second, second)
+        finally:
+            p.kill(); srv.close()
+
     def test_folder_only_inside_home(self):
         self.assertEqual(self.run_("folder", "/etc/agentlord-x").returncode, 1)
 

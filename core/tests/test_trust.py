@@ -24,6 +24,37 @@ class T(unittest.TestCase):
             if old is not None:
                 os.environ["CLAUDE_CONFIG_DIR"] = old
 
+    def test_home_dir_with_env_set_uses_dir_file(self):
+        """CLAUDE_CONFIG_DIR=~/.claude exported: Claude reads ~/.claude/.claude.json, so the mark must go there."""
+        h = tempfile.mkdtemp(); os.makedirs(os.path.join(h, ".claude"))
+        old_h, old_c = os.environ.get("HOME"), os.environ.get("CLAUDE_CONFIG_DIR")
+        os.environ["HOME"] = h; os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(h, ".claude")
+        try:
+            inner = os.path.join(h, ".claude", ".claude.json"); outer = os.path.join(h, ".claude.json")
+            self.assertEqual(ct.config_file(os.path.join(h, ".claude")), inner)
+            self.assertEqual(ct.config_file(None), inner)
+            json.dump({"numStartups": 1}, open(outer, "w"))
+            ok, _ = ct.ensure_trusted("/work/p", os.path.join(h, ".claude"))
+            self.assertTrue(ok)
+            self.assertTrue(json.load(open(inner))["projects"]["/work/p"]["hasTrustDialogAccepted"])
+            self.assertTrue(json.load(open(outer))["projects"]["/work/p"]["hasTrustDialogAccepted"])  # both copies
+            self.assertTrue(ct.is_trusted("/work/p", os.path.join(h, ".claude")))
+            del os.environ["CLAUDE_CONFIG_DIR"]
+            self.assertEqual(ct.config_file("~/.claude"), outer)
+        finally:
+            os.environ["HOME"] = old_h
+            if old_c is None: os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            else: os.environ["CLAUDE_CONFIG_DIR"] = old_c
+
+    def test_other_dir_never_touches_home_files(self):
+        h = tempfile.mkdtemp(); d = tempfile.mkdtemp()
+        old_h = os.environ.get("HOME"); os.environ["HOME"] = h
+        try:
+            json.dump({}, open(os.path.join(h, ".claude.json"), "w"))
+            self.assertEqual(ct.config_files(d), [os.path.join(d, ".claude.json")])
+        finally:
+            os.environ["HOME"] = old_h
+
     def test_broken_file_never_raises(self):
         d = tempfile.mkdtemp(); open(os.path.join(d, ".claude.json"), "w").write("{broken")
         ok, msg = ct.ensure_trusted("/p", d)

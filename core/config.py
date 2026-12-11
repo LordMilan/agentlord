@@ -187,7 +187,11 @@ def tz_abbr(t=None):
 def claude_dirs():
     """Claude Code config dirs to use, in order (config/owner.json claude_config_dirs; default: CLAUDE_CONFIG_DIR
     or ~/.claude)."""
-    ds = [os.path.expanduser(str(x)) for x in (owner().get("claude_config_dirs") or []) if x]
+    ds = []
+    for x in owner().get("claude_config_dirs") or []:  # 2026-12-11: same folder twice (by real path) counts once
+        x = os.path.expanduser(str(x)) if x else ""
+        if x and os.path.realpath(x) not in [os.path.realpath(y) for y in ds]:
+            ds.append(x)
     if not ds:
         ds = [os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")]
     return ds
