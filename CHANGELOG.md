@@ -24,6 +24,16 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 - A second Teams Login Keeper never runs on one Teams session: the keeper stays idle when another install's keeper
   shares the session, and `setup.py teams-install` / `check` tell the installer to mark this one Not needed.
 - `python3 core/webpush.py gen` works (the install guide's wording; same as `genkeys`).
+- Fix: Settings > Connections and the Home map no longer say "MS Teams not set up" on an install whose Teams login is
+  kept alive by another install's keeper (keeper marked Not needed); Google Chat shows "<owner> (your Google account)"
+  instead of the credential file name.
+- Workers that ask before acting may read their own task file (`orders/<ORDER>-*.md`) without a permission card; it
+  was the first card of every such chat. Nothing else is allowed by it.
+- Fix: the chat list's "Claude: ..." preview follows the conversation: after a resume, an answered card or "Allow
+  everything" it kept the first answer or a tool line like "Reading 1 file…".
+- Fix: chat previews keep a plain `6*7` or `snake_case` (they showed `67`); only markdown markers are removed.
+- The start strip's "session ended" failure no longer points to a Resume button it does not show, and says its reason
+  once.
 
 - Fix: opening Settings > Connections / Knowledge / About (or any Settings tab) from a link no longer breaks the page.
 - Owner bypass: Claude's one-time "Bypass Permissions mode" warning is accepted up front in that config's

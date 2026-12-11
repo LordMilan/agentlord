@@ -77,6 +77,20 @@ class Defaults(Base):
         self.assertEqual(safety.launch_line("owner", "/x", "/y", pre=["--continue"], claude=CL),
                          CL + " --continue --permission-mode acceptEdits --settings " + safety.settings_path("owner"))
 
+    def test_own_task_allow(self):
+        """2026-12-11: a worker that asks may read ITS OWN task files without a prompt, nothing else."""
+        a = safety.own_task_allow("ORDER-0724", "/srv/al")
+        self.assertEqual(a, ["--allowedTools", "Read(//srv/al/orders/ORDER-0724-*.md)"])
+        self.assertEqual(safety.own_task_allow("bad name; rm -rf /"), [])
+        self.assertEqual(safety.own_task_allow(""), [])
+        line = safety.launch_line("teammate", "/x", "/y", extra=["--session-id", "abc"] + a, claude=CL)
+        self.assertEqual(line, CL + " --permission-mode default --session-id abc --allowedTools "
+                               "'Read(//srv/al/orders/ORDER-0724-*.md)'")
+        co = open(os.path.join(ROOT, "bots", "chat_orders.py"), encoding="utf-8").read()
+        ac = open(os.path.join(ROOT, "dashboard", "activity.py"), encoding="utf-8").read()
+        self.assertIn("safety.own_task_allow(name)", co)  # new workers
+        self.assertIn("sf.own_task_allow(name", ac)  # resumed workers
+
     def test_broken_file_means_defaults(self):
         os.makedirs(config.LOCAL)
         open(os.path.join(config.LOCAL, "safety.json"), "w").write("{broken")

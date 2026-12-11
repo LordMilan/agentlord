@@ -674,7 +674,7 @@ function stpHtml(p){
     '<span class="stp-tot" data-stpt="'+(p.elapsed||0)+'">'+((p.elapsed||0)+(p.fail?0:a))+'s</span></div><ol>';
   (p.steps||[]).forEach(x=>{const run=x.state==='run';
     h+='<li class="'+x.state+'"><span class="ic">'+(ic[x.state]||'')+'</span><span>'+esc(x.label)+'</span><span class="sec"'+(run?' data-stps="'+x.secs+'"':'')+'>'+
-      (x.state==='wait'?'':(x.secs+(run?a:0))+'s')+'</span>'+(x.detail&&x.state!=='done'?'<span class="det">'+esc(x.detail)+'</span>':'')+'</li>';});
+      (x.state==='wait'?'':(x.secs+(run?a:0))+'s')+'</span>'+(x.detail&&x.state!=='done'&&!(x.state==='fail'&&p.fail&&x.detail===p.fail.title)?'<span class="det">'+esc(x.detail)+'</span>':'')+'</li>';});
   h+='</ol>';
   if(p.fail)h+='<div class="stp-f"><b>'+esc(p.fail.title)+'</b>'+esc(p.fail.next||'')+
     (p.fail.again&&CH.name?'<div><button type="button" class="btn sm" data-stp-again="1">Start again</button></div>':'')+'</div>';
@@ -1907,7 +1907,12 @@ let clFilter='all', clQuery='', grpMode='person';
 try{grpMode=localStorage.getItem('grpMode2')||'person';}catch(e){}
 function stWord(w){return w.crashed&&w.resumable&&!w.live?'Stopped':WORD[w.status]||w.status;}
 function stCls(w){return w.status==='needs you'?'needs':(w.crashed&&w.resumable&&!w.live)?'needs':w.status==='working'||w.status==='starting'?'work':w.live?'idle':'end';}
-function plain(t){return (t||'').replace(/```[\s\S]*?```/g,' ').replace(/[*_`#>|]/g,'').replace(/\s+/g,' ').trim();}
+/* 2026-12-11: markdown markers only (paired **x** / __x__ / *x* / `x`, heading #, quote >, table pipes): a bare "6*7" or
+   "snake_case" in a preview stays as written (it showed "67") */
+function plain(t){return (t||'').replace(/```[\s\S]*?```/g,' ').replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g,'$2')
+  .replace(/(^|[\s(])[*_](?=\S)([^*_\n]*?\S)[*_](?=[\s).,!?:;]|$)/g,'$1$2').replace(/`([^`]*)`/g,'$1')
+  .replace(/^\s{0,3}#{1,6}\s+/gm,'').replace(/^\s{0,3}>\s?/gm,'').replace(/^\s*\|?[-:| ]+\|[-:| ]*$/gm,' ')
+  .replace(/^\s*\|\s*|\s*\|\s*$/gm,'').replace(/\s*\|\s*/g,' · ').replace(/\s+/g,' ').trim();}
 function firstName(n){return (n||'').replace(/\s*\(.*$/,'').split(/[\s·]/)[0]||n;}
 /* 2026-12-07: short title of an ask (server field "title" = activity.short_title; this is the fallback for cards
    from a host that has not got that field yet: the first sentence, cut at " -- ", max ~60 chars). */

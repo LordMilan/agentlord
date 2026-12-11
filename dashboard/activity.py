@@ -1621,7 +1621,7 @@ def build(cfg):
     for w in workers:  # 2026-12-04: the worker's last reply (cached per activity stamp)
         if w["kind"] in ("order", "session") and w["status"] != "starting":
             try:
-                r = last_reply(cfg, w["name"], live)
+                r = last_reply(cfg, w["name"], live, elive)
             except Exception:
                 r = None
             if r:
@@ -2366,7 +2366,8 @@ def resume(cfg, name, text=None, bypass=False):
                 p["permission"] = "bypass"
         except Exception:
             pass
-    line = sf.launch_line(prof, cwd, cdir, extra=["--resume", sid], claude=claude, prof=p)
+    line = sf.launch_line(prof, cwd, cdir, extra=["--resume", sid] + sf.own_task_allow(name, cfg.get("bot_dir")),
+                          claude=claude, prof=p)
     with open(script, "w") as f:
         f.write("#!/bin/bash -l\ncd %s\n%s\nexport AGENT_PROFILE=%s AGENT_SESSION=%s\n%s\n"
                 'echo "Claude exited ($?)."\nexec bash -l\n' % (shlex.quote(cwd), claude_login.env_line(cdir), prof, name, line))
@@ -2998,18 +2999,32 @@ def save_reply(cfg, name, r):
         pass
 
 
-def last_reply(cfg, name, live):
+def _tx_last_claude(path):
+    for it in reversed(parse_transcript(path)):
+        if it["role"] == "claude":
+            return {"text": it["text"][:8000], "t": it["t"], "src": "transcript"}
+    return None
+
+
+def last_reply(cfg, name, live, elive=None):
     """The worker's last assistant message: transcript, else pane, else the saved copy (ended sessions).
-    Cached per tmux activity stamp; a live session's reply is also saved to orders/<S>-last-reply.md."""
+    Cached per activity stamp; a live session's reply is also saved to orders/<S>-last-reply.md.
+    2026-12-11: the stamp of a live session includes its transcript activity (elive): tmux session_activity changes
+    on input/attach only, so a reply written later (after a resume, an answered card, "Allow everything") stayed
+    hidden behind the first one. An ended session reads its transcript before the saved pane copy (which could be a
+    tool line such as "Reading 1 file…")."""
     if not SAFE.match(name or ""):
         return None
-    stamp = live.get(name)
     p = _reply_file(cfg, name)
-    if stamp is None:
+    path = None
+    if name in live:
+        stamp = (live.get(name), (elive or {}).get(name))
+    else:
+        path = find_transcript(cfg, name)
         try:
-            stamp = "f%d" % os.path.getmtime(p)
+            stamp = ("f", os.path.getmtime(path) if path else 0, os.path.getmtime(p) if os.path.exists(p) else 0)
         except OSError:
-            stamp = "none"
+            stamp = ("f", 0, 0)
     c = _reply_cache.get((cfg["bot_dir"], name))
     if c and c[0] == stamp:
         return c[1]
@@ -3017,16 +3032,15 @@ def last_reply(cfg, name, live):
     if name in live:
         path = find_transcript(cfg, name)
         if path:
-            for it in reversed(parse_transcript(path)):
-                if it["role"] == "claude":
-                    r = {"text": it["text"][:8000], "t": it["t"], "src": "transcript"}
-                    break
+            r = _tx_last_claude(path)
         if not r:
             txt = pane_reply(_capture(cfg, name, 200))
             if txt:
                 r = {"text": txt[:8000], "t": live[name], "src": "screen"}
         if r:
             save_reply(cfg, name, r)
+    elif path:
+        r = _tx_last_claude(path)
     if not r:
         try:
             raw = open(p, errors="replace").read()

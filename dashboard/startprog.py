@@ -112,7 +112,8 @@ def progress(sig, now):
         return fin()
     if not s.get("live"):
         return fail("reading", "The worker session ended before Claude answered.",
-                    "Press Resume (same conversation) or start again.")
+                    "Start again continues the same conversation (or sends the task again when Claude saved "
+                    "nothing yet).")  # 2026-12-11: there is no separate Resume button here
     n = int(s.get("tools") or 0)
     det = ("%d step%s so far" % (n, "" if n == 1 else "s")) if n else \
         ("reading the task" if s.get("tx_t") else "sending your task")
