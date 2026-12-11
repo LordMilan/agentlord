@@ -10,6 +10,9 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Docs: the promo now has an English voiceover and plays on the project site (GitHub Pages from `docs/`,
+  https://lordmilan.github.io/agentlord/); the README shows a short silent teaser that links there.
+
 - Install interview (from a fresh-install test): Claude no longer adds its own "Use another name" next to the
   picker's "Type something else" (the guide forbids it, and the dashboard picker hides such a duplicate option).
 - `setup.py projects` also finds plain project folders (git or not: `CLAUDE.md`, `package.json`, `pyproject.toml`,
