@@ -852,7 +852,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.clos
 const NN_BOTS=['chat-orders','gchat-bridge','alert-watcher','teams-mediator','teams-keeper','telegram','scheduler','claude-cred-push'];
 function bcCard(b){
   const [cls,lab]=bcStatus(b), I=botInfo(b.name), name=I?I.label:b.name, ds=botDesc(b.name)||b.desc||'', conn=I&&I.conn;
-  const chips='<span class="chip bst '+cls+'">'+esc(lab)+'</span>'+(b.running&&b.uptime?'<span class="chip" title="uptime">up '+esc(b.uptime)+'</span>':'')+
+  const ob=b.q==='optional'&&OPT_BOTS[optKey(b.name)];
+  const chips='<span class="chip bst '+cls+'">'+esc(lab)+'</span>'+(ob&&ob.unbuilt?'<span class="chip" title="AgentLord ships no script for it yet: Set up with Claude writes it, then installs and starts it">Claude writes it for you</span>':'')+(b.running&&b.uptime?'<span class="chip" title="uptime">up '+esc(b.uptime)+'</span>':'')+
     (b.running&&b.mem?'<span class="chip" title="memory">'+esc(b.mem)+'</span>':'')+(!b.ctl&&!b.inside?'<span class="chip" title="Start/Stop not offered for this unit">view only</span>':'');
   const det=(b.desc&&b.desc!==ds?'<div class="bc-kv"><span>unit</span>'+esc(b.desc)+'</div>':'')+
     (conn?'<div class="bc-kv"><span>connects</span>'+esc(conn)+'</div>':'')+
@@ -1289,7 +1290,8 @@ def _opt_js():
     import json as _json
     try:
         import needed as _needed
-        d = {k: {"purpose": v["purpose"], "prompt": v["prompt"]} for k, v in _needed.OPTIONAL.items()}
+        nb = set(_needed.unbuilt())  # 2026-12-11: no script yet -> the card says "Claude writes it for you"
+        d = {k: {"purpose": v["purpose"], "prompt": v["prompt"], "unbuilt": k in nb} for k, v in _needed.OPTIONAL.items()}
     except Exception:
         d = {}
     return "const OPT_BOTS=%s;" % _json.dumps(d).replace("</", "<\\/")

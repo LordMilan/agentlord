@@ -129,9 +129,12 @@ def _own_dashboard():
 
 def cmd_check(a):
     rows = []
+    steps = []  # 2026-12-11: what is simply still to do in this install ("Next step: ..."), never shown as a failure
 
-    def row(what, ok, detail, need=True):
-        rows.append((("ok  " if ok else ("MISS" if need else "--  ")), what, detail))
+    def row(what, ok, detail, need=True, nxt=None):
+        if not ok and nxt and nxt not in steps:
+            steps.append(nxt)
+        rows.append((("ok  " if ok else ("next" if nxt is not None else "MISS" if need else "--  ")), what, detail))
 
     row("python", sys.version_info >= (3, 9), platform.python_version())
     import deps  # 2026-12-10: every dependency with the exact fix the setup runs (core/deps.py)
@@ -156,8 +159,8 @@ def cmd_check(a):
             "not signed in (msteams login)", False)
         other = _other_keeper()
         if other:
-            row("Teams Login Keeper", False, "another install keeps this login alive (pid %s in %s): run "
-                "python3 core/needed.py off teams-keeper" % other)
+            row("Teams Login Keeper", False, "another install keeps this login alive (pid %s in %s)" % other,
+                nxt="reuse that Teams login: python3 core/needed.py off teams-keeper (never a second keeper)")
     else:
         row("msteams install", False, "python3 scripts/setup.py teams-install (npm package %s, no sudo)" % MSTEAMS_PKG,
             False)
@@ -169,9 +172,13 @@ def cmd_check(a):
     row("dashboard port %d" % port, not busy or bool(own), ("in use by this AgentLord's dashboard (pid %s)" % own)
         if own else "in use (set DASH_PORT to another port)" if busy else "free")
     import claude_login
+    fresh = not os.path.exists(os.path.join(CONF, "owner.json"))  # the interview has not written anything yet
+    tok = session_token() if not any(os.environ.get(k) for k in claude_login.TOKEN_KEYS) else None
     for d in config.claude_dirs():
         ok, how = claude_login.check(d, fresh=True)
-        row("Claude login " + d, ok, how)
+        row("Claude login " + d, ok, how, nxt=(None if not fresh else "" if tok else  # tok: the token row says it
+            "log in to Claude: run `claude`, then /login (or paste a `claude setup-token` token into config/env.secret "
+            "as CLAUDE_CODE_OAUTH_TOKEN=...)"))
     sec = os.path.join(CONF, "env.secret")
     if os.path.exists(sec):
         mode = stat.S_IMODE(os.stat(sec).st_mode)
@@ -188,10 +195,10 @@ def cmd_check(a):
     if (con.get("gchat") or {}).get("enabled"):
         uid = ((_read(os.path.join(CONF, "people.json"), {}) or {}).get("owner") or {}).get("user")
         row("Google Chat: your user id", bool(uid), uid or "not saved (run: setup.py gchat-notes ...)", False)
-    if not any(os.environ.get(k) for k in claude_login.TOKEN_KEYS) and session_token():
+    if tok:
         row("Claude token of this session", False, "the Claude session you are talking to has a token in its "
-            "environment, but bots and workers do not see it: `python3 scripts/setup.py claude-token` copies it into "
-            "config/env.secret (mode 600, never printed)")
+            "environment, but bots and workers do not see it yet", nxt="copy this session's Claude token for the bots "
+            "and workers (after asking): python3 scripts/setup.py claude-token (mode 600, never printed)")
     cc = os.environ.get("CLAUDE_CONFIG_DIR") or ""
     same = cc and os.path.realpath(os.path.expanduser(cc)) == os.path.realpath(os.path.expanduser("~/.claude"))
     row("Claude folder of this session", True, (cc + " (= ~/.claude, Claude's default: ONE folder, offer it once)")
@@ -205,6 +212,8 @@ def cmd_check(a):
         print("\nMissing dependencies and the fix (automatic ones: python3 scripts/setup.py deps --install):")
         for f in fixes:
             print("  - " + f)
+    for st in steps:
+        print("\nNext step: " + st)
     return 1 if any(r[0] == "MISS" for r in rows) else 0
 
 
@@ -392,23 +401,60 @@ def _gchat():
     return gchat
 
 
+def _notes_space_now():
+    """The notes space already in config/people.json (chat_orders.notes_space), else ""."""
+    return str(((_read(os.path.join(CONF, "people.json"), {}) or {}).get("chat_orders") or {}).get("notes_space") or "")
+
+
+def _members(s):
+    """Human members of a space from spaces.list (membershipCount), or None when the API did not say."""
+    mc = s.get("membershipCount")
+    if not isinstance(mc, dict):
+        return None
+    return int(mc.get("joinedDirectHumanUserCount") or 0)
+
+
+def space_lines(spaces, current=""):
+    """Lines for `gchat-spaces`. 2026-12-11 (fresh-install test: two identical "Claude notes" offered): spaces that
+    share a display name carry the id tail, the created date and the member count, and the space already in the
+    config is marked and listed first, so the person can tell them apart."""
+    names = {}
+    for s in spaces:
+        k = (s.get("displayName") or "").strip().lower()
+        if k:
+            names[k] = names.get(k, 0) + 1
+    rows = []
+    for s in spaces:
+        disp = s.get("displayName") or "(direct message)"
+        extra = []
+        if names.get((s.get("displayName") or "").strip().lower(), 0) > 1:
+            m = _members(s)
+            extra.append("[...%s, created %s%s]" % (s["name"].rsplit("/", 1)[-1][-6:], (s.get("createTime") or "?")[:10],
+                                                     "" if m is None else ", %d member%s" % (m, "" if m == 1 else "s")))
+        if current and s["name"] == current:
+            extra.append("(your notes space now)")
+        rows.append((not (current and s["name"] == current),
+                     "%-28s %-14s %s" % (s["name"], s.get("spaceType") or s.get("type") or "",
+                                         " ".join([disp] + extra))))
+    return [r for _, r in sorted(rows, key=lambda x: x[0])]
+
+
 def cmd_gchat_spaces(a):
     g = _gchat()
     tok = None
-    n = 0
+    spaces = []
     while True:
         params = {"pageSize": 200}
         if tok:
             params["pageToken"] = tok
         r = g.api("GET", "spaces", params=params)
-        for s in r.get("spaces") or []:
-            n += 1
-            print("%-28s %-14s %s" % (s["name"], s.get("spaceType") or s.get("type") or "", s.get("displayName") or
-                                      "(direct message)"))
+        spaces += r.get("spaces") or []
         tok = r.get("nextPageToken")
         if not tok:
             break
-    print("%d space(s)" % n)
+    for line in space_lines(spaces, _notes_space_now()):
+        print(line)
+    print("%d space(s)" % len(spaces))
 
 
 def _humans(g, space):
@@ -419,8 +465,9 @@ def _humans(g, space):
 
 def _existing_notes_space(g, name):
     """A space named `name` that has only one human in it (an earlier setup's notes space), else None: running the
-    setup twice must not leave two "Claude notes" spaces."""
+    setup twice must not leave two "Claude notes" spaces. The one already in config/people.json wins (2026-12-11)."""
     tok = None
+    found = []
     while True:
         params = {"pageSize": 200, "filter": 'spaceType = "SPACE"'}
         if tok:
@@ -428,14 +475,18 @@ def _existing_notes_space(g, name):
         r = g.api("GET", "spaces", params=params)
         for s in r.get("spaces") or []:
             if (s.get("displayName") or "").strip().lower() == name.strip().lower():
-                try:
-                    if len(_humans(g, s["name"])) == 1:
-                        return s["name"]
-                except Exception:
-                    pass
+                found.append(s["name"])
         tok = r.get("nextPageToken")
         if not tok:
-            return None
+            break
+    cur = _notes_space_now()
+    for sp in sorted(found, key=lambda x: x != cur):
+        try:
+            if len(_humans(g, sp)) == 1:
+                return sp
+        except Exception:
+            pass
+    return None
 
 
 def cmd_gchat_notes(a):
@@ -657,7 +708,7 @@ def cmd_projects(a):
         print(json.dumps(c, indent=1))
         return 0
     if not c:
-        print("no candidates found (no git repos under ~ up to depth %d, no Claude history)" % a.depth)
+        print("no candidates found (no project folders under ~ up to depth %d, no Claude history)" % a.depth)
         return 0
     more = len(c) - a.top if a.top and len(c) > a.top else 0
     for e in c[:a.top or None]:

@@ -57,7 +57,9 @@ You are installing AgentLord for the person in front of you. Work in this reposi
 - **Interview, don't assume.** Ask with your question tool (AskUserQuestion: short header, 2-4 options, a one-line
   description per option, multiSelect where several apply). The dashboard and the terminal both show it as an
   arrow-key picker. Ask in small rounds (max 4 questions per round), in the order below. Skip questions whose answer
-  follows from an earlier one.
+  follows from an earlier one. **Never add your own "Other" option** ("Use another name", "Something else", "Type
+  my own", "A different folder"): the picker always ends with its built-in "Type something else" row, so a second
+  one only shows the same choice twice. Real choices only; the typed answer covers the rest.
 - **Their data stays local.** Write only to the gitignored files in `config/` (see `config/README.md`): settings to
   `config/<name>.json`, secrets to `config/env.secret` (mode 600). Never edit tracked files, never commit, never print
   a secret back, never ask them to paste a password. For tokens, tell them where to paste it themselves (a file path or
@@ -80,7 +82,9 @@ You are installing AgentLord for the person in front of you. Work in this reposi
 
 Run `python3 scripts/setup.py check` and report it: OS, Python 3.10+, tmux, claude, git, optional tools, whether
 systemd --user is there, whether the dashboard port is free (another port: set `DASH_PORT`, e.g. 8975) and whether
-each Claude config folder is logged in.
+each Claude config folder is logged in. Rows marked `next` are steps of this install that simply have not happened
+yet (no Claude login or token yet, a token still to copy, another install's Teams keeper to reuse): `check` ends with
+"Next step: ..." for them. Present them as the next step, never as an error; only `MISS` rows are problems.
 
 **Which Claude config folder is in use, and is it logged in?** Workers run as background processes that do not
 inherit your terminal's environment, so the folder must be written down (a worker started with the wrong folder has
@@ -113,6 +117,10 @@ Then run `check` again.
 2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0). Offer each folder once:
    `CLAUDE_CONFIG_DIR=~/.claude` and "the default ~/.claude" are the same folder, never two options.
 3. What should the dashboard be called? (default "AgentLord"; also the installed app name).
+4. **A phone as a second computer?** (single select, default first) **No, just this computer (Recommended)** /
+   **Yes, an Android phone with Termux** (an optional backup host that takes over the bots when this computer is
+   off). No: `python3 core/needed.py off phone` right away, and do not offer the phone again in Round 5. Yes: it is
+   set up separately later (the phone guide); go on with this computer now.
 
 Write them with `python3 scripts/setup.py owner "<name>" --tz <Area/City> --claude-dir <folder>` (always give the
 folder when it is not the default `~/.claude`) and `python3 scripts/setup.py brand "<title>"`. Then prove a worker
@@ -131,9 +139,10 @@ normally use, it gets that project's `CLAUDE.md`, its memory (`<config>/projects
 earlier sessions (`claude --resume` / `--continue` work there). Started anywhere else it knows none of that. Say this
 in one sentence, then:
 
-1. Run `python3 scripts/setup.py projects` (read-only). It lists candidate folders: git repos under the home folder
-   (up to 3 levels), folders that already have Claude history in any config folder, and the folder you were started
-   from, each with badges (`CLAUDE.md`, `memory N`, `N past sessions`), most-used first. The AgentLord folder itself
+1. Run `python3 scripts/setup.py projects` (read-only). It lists candidate folders: project folders under the home
+   folder (up to 3 levels: git repos, and plain folders with a `CLAUDE.md`, `package.json`, `pyproject.toml` and
+   the like, git or not), folders that already have Claude history in any config folder (`<config>/projects`), and
+   the folder you were started from, each with badges (`CLAUDE.md`, `memory N`, `N past sessions`), most-used first. The AgentLord folder itself
    is marked: never suggest it unless they say they work in it.
 2. Ask **"Which folders do you really work in?"** with AskUserQuestion, **multiSelect**, the 3-4 most likely folders
    from that list as options (path as the label, the badges as the description); the built-in Other answer takes a
@@ -195,7 +204,11 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    (`python3 scripts/setup.py gchat-notes --space spaces/...`), or create one. Creating a space is a change in
    their Google account, so only after they say yes: `python3 scripts/setup.py gchat-notes --create "Claude notes"
    --yes` (without `--yes` it only explains). If a space with that name and only them in it already exists (an
-   earlier setup), it is reused instead of making a second one. Either way it also records their Chat user id.
+   earlier setup), it is reused instead of making a second one (the one already in `config/people.json` first).
+   Either way it also records their Chat user id. When `gchat-spaces` lists two spaces with the same name, each line
+   carries the id tail, the created date and the member count (`[...a1b2c3, created 2026-12-11, 1 member]`) and
+   the one in their config is marked `(your notes space now)`: offer that one first, and put those details in each
+   option's description so the two can be told apart.
 4. Which spaces and which people's DMs should become tasks? `python3 scripts/setup.py gchat-spaces` lists them; let
    them pick (multiSelect). Teammates go into `config/people.json`. None is fine (notes space only).
 5. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
@@ -210,8 +223,9 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    with Authenticator; the number also shows in the dashboard's "Waiting for you"). Already signed in (an earlier
    setup, or another install on this computer): skip the login.
    **Another AgentLord install on this computer already keeps this Teams login alive?** (`teams-install` and `check`
-   say so when they see its keeper running; you do not have to ask.) Two login keepers refreshing
-   one session log each other out. Use the same login (nothing to copy: msteams keeps it in `~/.teams-mcp-server`,
+   say so when they see its keeper running; you do not have to look yourself.) Then ask one question:
+   **Reuse that Teams login (Recommended)** / **Skip Teams for now**. Never offer a second keeper or a second
+   `msteams login`: two login keepers refreshing one session log each other out. Use the same login (nothing to copy: msteams keeps it in `~/.teams-mcp-server`,
    shared by both installs) and switch this install's keeper off: `python3 core/needed.py off teams-keeper` before
    starting. `scripts/agentlord.sh` then never starts it and the dashboard shows it grey "Not needed"; the other
    install's keeper keeps the session fresh for both.
@@ -314,14 +328,14 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
   Install ONLY the units of the core path they chose: `bot-dashboard` + `bot-tmux`, `bot-chat-orders` + `bot-gchat`
   for Google Chat, `bot-teams-requests` + `bot-teams` for Teams, `bot-telegram` if Telegram was chosen,
   `bot-scheduler`, and `bot-host` only with two computers (the phone module). Nothing else: Alarm Triage, Push, Login
-  Sync, Order sync and Host Lease are optional and show as grey "Optional · off" until they are set up.
+  Sync, Order sync and Host Lease are optional and show as grey "Optional · off" until they are set up. Alarm
+  Triage ships no script yet: its card says "Claude writes it for you", and Set up with Claude writes it.
   No systemd (macOS, WSL without systemd, a container): `scripts/agentlord.sh start` runs the dashboard and the bots of
   the connectors that are on (`stop`, `status`, `restart`; logs in `run/<name>.out`).
 - **Install the dashboard as an app** (explain: open http://localhost:8899 in Chrome/Edge, install icon).
 - **Daily summary schedule** (example schedule).
-- **Phone as backup host** (optional module, Android + Termux: point them to the phone guide; it is set up separately).
-  Always offer it in this round. Not chosen: `python3 core/needed.py off phone` (otherwise the dashboard keeps
-  showing the phone as a part that is still to be set up).
+- **Phone as backup host**: only if they said Yes in Round 1 (question 4); point them to the phone guide (it is set
+  up separately). They said No: it is already marked Not needed, do not ask again.
 
 ### Round 6: start and verify
 

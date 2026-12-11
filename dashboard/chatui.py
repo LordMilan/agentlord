@@ -1269,7 +1269,11 @@ async function stuckSend(s,T,c){
 /* 2026-12-10 interview mode: Claude's AskUserQuestion picker, same keys as the terminal.
    Up/Down move, Left/Right switch question, Enter picks (single) / ticks (multi), Space ticks, 1-9 jump, Esc cancels. */
 let IV=null; const IV_DONE=new Set();  // answered question ids (a cached poll may still carry them)
-function ivInit(a){if(IV&&IV.id===a.id)return;IV={id:a.id,qs:a.questions,q:0,cur:a.questions.map(()=>0),sel:a.questions.map(()=>new Set()),other:a.questions.map(()=>''),busy:false};}
+/* 2026-12-11 (fresh-install test): an option that only means "let me type something" ("Use another name", "Other",
+   "Something else") duplicates the picker's own "Type something else" row: it is not shown (the typed row covers it) */
+const IV_OTHER=/^(other|others|something else|custom|(use|type|enter|pick|choose|give|write) (an? ?other|a different|my own|something else|a custom|own)\b.*)\W*$/i;
+function ivOpts(q){const o=(q.options||[]).filter(x=>!IV_OTHER.test(String(x.label||'').trim()));return Object.assign({},q,{options:o.length?o:(q.options||[])});}
+function ivInit(a){if(IV&&IV.id===a.id)return;a=Object.assign({},a,{questions:(a.questions||[]).map(ivOpts)});IV={id:a.id,qs:a.questions,q:0,cur:a.questions.map(()=>0),sel:a.questions.map(()=>new Set()),other:a.questions.map(()=>''),busy:false};}
 function ivDone(i){return IV.sel[i].size>0||!!IV.other[i].trim();}
 function ivRows(i){const q=IV.qs[i];return (q.options||[]).length+(q.multiSelect?2:1);}  // options + "Type something else" (+ Next)
 function ivRender(){
