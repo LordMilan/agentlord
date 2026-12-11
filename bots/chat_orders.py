@@ -356,7 +356,8 @@ def start_worker(name, account=ACCOUNT, profile="teammate", level=None, cwd=None
     except OSError:
         pass
     # worker safety (Settings > Safety): permission mode / sandbox / hard limits of the profile
-    line = safety.launch_line(profile, cwd, cdir, extra=["--session-id", sid], claude="claude", prof=prof)
+    line = safety.launch_line(profile, cwd, cdir, extra=["--session-id", sid] + safety.own_task_allow(name),
+                              claude="claude", prof=prof)
     with open(script, "w") as f:
         f.write("#!/bin/bash -l\n"
                 f"cd {shlex.quote(cwd)}\n"

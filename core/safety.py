@@ -159,6 +159,17 @@ def self_allow(owner=True):
     return out
 
 
+def own_task_allow(name, root=None):
+    """2026-12-11: Claude flags that let worker <name> read its OWN task files (orders/<name>-*.md, written by
+    chat-orders: "Read <file> now and follow it exactly") without a permission prompt. Before, every worker that asks
+    (teammates by default, or the owner's "Ask for everything") stopped first on "Read file ... Do you want to
+    proceed?" for its own task. Only that order's files: other orders stay unreadable without asking."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(name or "")):
+        return []
+    d = os.path.join(root or ROOT, "orders")
+    return ["--allowedTools", "Read(/%s/%s-*.md)" % (d, name)]  # "//abs/path" = an absolute path in a Claude rule
+
+
 # A dashboard POST changes settings: always ask, even when an allow rule above matches the prefix.
 ASK_RULES = ["Bash(curl * -d *)", "Bash(curl * --data*)", "Bash(curl * -X POST*)", "Bash(curl -X POST*)"]
 

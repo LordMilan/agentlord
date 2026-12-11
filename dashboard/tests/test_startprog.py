@@ -107,4 +107,11 @@ json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 900)), "n
           open(os.path.join(d, "orders", "requests", "20990101-ORDER-0202.json"), "w"))
 check(A.start_signals(cfg, "ORDER-0202", {}, light=True) is None, "signals: old request -> None")
 
+# 2026-12-11: the session ended before Claude answered: the strip offers Start again (it resumes the same
+# conversation) and never mentions a Resume button it does not show; the step line does not repeat the title
+pe = S.progress({"req_t": now - 30, "picked_t": now - 29, "tmux_t": now - 28, "ui_t": now - 27, "live": False}, now)
+check(pe["fail"] and pe["fail"]["again"] and "Resume" not in pe["fail"]["next"], "ended: no phantom Resume %r" % pe["fail"])
+cu = open(os.path.join(os.path.dirname(HERE), "chatui.py"), encoding="utf-8").read()
+check("x.detail===p.fail.title" in cu, "chatui: fail title shown once")
+
 print("test_startprog: %d checks OK" % ok)

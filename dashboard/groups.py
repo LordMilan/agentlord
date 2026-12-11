@@ -160,10 +160,20 @@ def _owner_id():
 # ---------------------------------------------------------------------------------------------------------------
 # connections
 # ---------------------------------------------------------------------------------------------------------------
+def _gchat_account(cred):
+    """What "Signed in as" shows: the credential file's name when it is an address (an older install named it after
+    the account), else the owner's name; never the internal file name "google-owner" (2026-12-11)."""
+    base = os.path.basename(cred)[:-5] if cred.endswith(".json") else ""
+    if "@" in base:
+        return base
+    name = str(config.owner().get("name") or "").strip()
+    return (name + " (your Google account)") if name and name != "Owner" else (base or None)
+
+
 def google_chat(co, ppl):
     CRED = _cred_file()  # read each time: the installer may set people.json owner.credentials after the dashboard started
     c = {"id": "gchat", "name": "Google Chat", "kind": "chat", "connected": False,
-         "account": os.path.basename(CRED)[:-5] if CRED.endswith(".json") else None, "how": "Google API (OAuth credentials)"}
+         "account": _gchat_account(CRED), "how": "Google API (OAuth credentials)"}
     st = None
     try:
         st = os.stat(CRED)
@@ -201,20 +211,28 @@ def telegram():
                         "You can talk to any session: /sessions, /use, /new"]}
 
 
-def teams():
+def teams(root=None, session=None):
     """msteams CLI on the laptop, kept signed in by bots/teams_keeper.py (run/teams-login.json)."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    session = session or os.path.expanduser("~/.teams-mcp-server/session-state.json")
     try:
         st = json.load(open(os.path.join(root, "run", "teams-login.json")))
     except Exception:
         st = {}
+    if not st and os.path.exists(session):
+        # 2026-12-11: signed in, but this install's keeper never wrote its state: it is marked Not needed (another
+        # install on this computer keeps the same login alive) or has not checked yet. The card said "Not set up"
+        # while Teams answered in the notes chat. File checks only: running msteams here could refresh the tokens.
+        off = needed.off("teams-keeper")
+        st = {"state": "ok", "_how": "msteams CLI (login kept alive by another install's keeper)" if off else
+              "msteams CLI (Teams Login Keeper has not checked yet)"}
     if not st:
         return {"id": "teams", "name": "Teams", "kind": "chat", "connected": False, "soon": True, "alias": conns.alias("teams"),
                 "how": "msteams CLI (laptop only)", "state": "Not set up on this computer"}
     out = st.get("state") == "needs_login"
     return {"id": "teams", "name": "Teams", "kind": "chat", "connected": not out,
             "alias": conns.alias("teams"), "executor": "remote" if _teams_where().startswith("on the remote") else "local",
-            "how": "msteams CLI (Teams Login Keeper)",
+            "how": st.get("_how") or "msteams CLI (Teams Login Keeper)",
             "state": ("Signed out: approve %s in Authenticator" % st["number"]) if out and st.get("number") else
                      "Signed out: sign-in page open" if out else "Signed in",
             "details": ["Teams Login Keeper checks every 5 min and renews by itself",
