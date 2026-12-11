@@ -23,7 +23,7 @@ T = 1_000_000
 p = S.progress({"req_t": T, "live": False}, T + 2)
 check(p["active"] and p["phase"] == "worker", "queued: worker step")
 check(states(p) == ["done", "run", "wait", "wait"], "queued: states %r" % states(p))
-check(p["steps"][1]["secs"] == 2 and "Team Requests" in p["steps"][1]["detail"], "queued: secs + detail")
+check(p["steps"][1]["secs"] == 2 and "task runner (chat-orders)" in p["steps"][1]["detail"], "queued: secs + detail")
 check(S.short(p) == "Starting worker · 2s", "short: %r" % S.short(p))
 # 2. not picked up after 30 s -> plain failure with the next step
 p = S.progress({"req_t": T, "live": False}, T + 31)

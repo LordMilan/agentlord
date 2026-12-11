@@ -14,10 +14,14 @@ PATH = os.path.join(CONFIG, "people.json")
 
 try:
     with open(PATH) as _f:
-        DATA = json.load(_f)
+        DATA = json.load(_f) or {}
 except FileNotFoundError:
-    raise SystemExit(f"{PATH} is missing: cp config/people.example.json config/people.json and fill it in")
+    # 2026-12-11 (Teams-only install, reported by a tester): no people.json = an empty directory, never an exit. The
+    # task runner (bots/chat_orders.py) imports this module and also serves the dashboard's New task / Continue, so a
+    # SystemExit here left every dashboard task on "Starting worker" on an install without Google Chat.
+    DATA = {}
 
+DATA.setdefault("people", {})
 PEOPLE = DATA["people"]  # key -> {"name": ..., "user": "users/<id>", "dm": "spaces/<id>" (DM with the owner)}
 
 
@@ -34,7 +38,7 @@ def dm(key):
 
 
 def section(name_):
-    return DATA.get(name_, {})
+    return DATA.get(name_) or {}
 
 
 def expand(text):

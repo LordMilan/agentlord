@@ -151,13 +151,45 @@ def check_msteams():
                 "python3 scripts/setup.py teams-install   (npm package, user level; needs node)", auto=True)
 
 
+# The Teams sign-in (`msteams login`, also the keeper's silent renew) opens Playwright with channel "chrome" (Microsoft
+# Edge on Windows): the real Google Chrome, not a plain chromium and not Playwright's own Chromium download. Nothing
+# else in AgentLord needs a browser (Google Chat, Telegram, the dashboard). 2026-12-11: a Teams-only install had the
+# interviewing Claude install Chromium, which msteams does not even use.
+BROWSERS = ("google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable")
+BROWSER_PATHS = ("/opt/google/chrome/chrome", "/opt/microsoft/msedge/msedge",
+                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+
+
+def find_browser():
+    for b in BROWSERS:
+        p = _which(b)
+        if p:
+            return p
+    return next((p for p in BROWSER_PATHS if os.path.exists(p)), None)
+
+
+def check_browser():
+    need = _teams_on()
+    p = find_browser()
+    if p:
+        return _row("browser", "Chrome (Teams sign-in)", need, True, p)
+    detail = ("not found: Teams is on, and msteams signs in with Google Chrome (or Microsoft Edge); a plain chromium "
+              "does not count" if need else "not needed: only the Teams sign-in uses it (Google Chat, Telegram and "
+              "the dashboard never open a browser)")
+    fix = ("only for Teams: install Google Chrome (https://www.google.com/chrome/; Debian/Ubuntu: download the .deb, "
+           "then sudo apt install ./google-chrome-stable_current_amd64.deb). Large download: tell the owner first, "
+           "run it in the background, then go on with the interview")
+    return _row("browser", "Chrome (Teams sign-in)", need, False, detail, fix if need else "")
+
+
 def check_bwrap():
     p = _which("bwrap")
     return _row("bwrap", "bubblewrap (sandbox)", False, p, p or "not found",
                 "only if you turn the sandbox on: " + _pkg_hint("bubblewrap"))
 
 
-CHECKS = [check_tmux, check_git, check_claude, check_node, check_crypto, check_msteams, check_bwrap]
+CHECKS = [check_tmux, check_git, check_claude, check_node, check_crypto, check_msteams, check_browser, check_bwrap]
 
 
 def status(ids=None):

@@ -238,6 +238,67 @@ class NotNeededBotsNeverStart(Copy):
         self.assertIn("teams-requests", out)
 
 
+class TeamsOnlyInstall(Copy):
+    """2026-12-11 (reported by a tester): a Microsoft Teams ONLY install (no Google Chat, no config/people.json).
+    chat-orders is the dashboard's task runner: it must import, start and never poll Google Chat."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(os.path.join(ROOT, "bots"), os.path.join(self.tmp, "bots"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        self.sh = os.path.join(self.tmp, "scripts", "agentlord.sh")
+
+    def status(self):
+        return subprocess.run(["bash", self.sh, "status"], capture_output=True, text=True, env=self.env,
+                              timeout=60).stdout
+
+    def needed(self, *a):
+        r = subprocess.run([sys.executable, os.path.join(self.tmp, "core", "needed.py"), *a], capture_output=True,
+                           text=True, env=self.env, timeout=60)
+        return r
+
+    def test_task_runner_always_started(self):
+        self.assertIn("chat-orders", self.status())  # no connector at all: dashboard tasks still need it
+        self.assertEqual(self.run_("conn", "teams", "on", "--alias", "CLIENT", "--poll", "60").returncode, 0)
+        self.assertEqual(self.needed("off", "gchat").returncode, 0)
+        out = self.status()
+        self.assertIn("chat-orders", out)
+        self.assertIn("teams-requests", out)
+        self.assertNotIn("gchat-bridge", out)
+        r = self.needed("off", "chat-orders")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("task runner", r.stdout)
+
+    def test_chat_orders_imports_without_people_json(self):
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "config", "people.json")))
+        self.assertEqual(self.run_("conn", "teams", "on").returncode, 0)
+        self.assertEqual(self.needed("off", "gchat").returncode, 0)
+        code = ("import sys; sys.path.insert(0, 'bots'); import chat_orders as c, people; "
+                "print(repr((c.SPACES, c.SENDERS, c.DMS, c.NOTES_SPACE, c.gchat_on(), c.chat_spaces(), "
+                "people.PEOPLE, people.section('chat_orders'))))")
+        r = subprocess.run([sys.executable, "-c", code], cwd=self.tmp, capture_output=True, text=True, env=self.env,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "({}, {}, {}, '', False, [], {}, {})")
+
+    def test_gchat_spaces_polled_only_when_gchat_is_on(self):
+        with open(os.path.join(self.tmp, "config", "people.json"), "w") as f:
+            json.dump({"people": {"zed": {"name": "Zed", "user": "users/1", "dm": "spaces/DM1"}},
+                       "chat_orders": {"spaces": {"spaces/S1": "Team"}, "senders": ["zed", "ghost"],
+                                       "dms": ["zed"]}}, f)
+        code = ("import sys; sys.path.insert(0, 'bots'); import chat_orders as c; "
+                "print(repr((sorted(c.chat_spaces()), c.SENDERS)))")
+        run = lambda: subprocess.run([sys.executable, "-c", code], cwd=self.tmp, capture_output=True, text=True,
+                                     env=self.env, timeout=60)
+        r = run()  # spaces configured but the gchat connector is off
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "([], {'users/1': 'Zed'})")  # unknown "ghost" skipped
+        self.assertEqual(self.run_("conn", "gchat", "on").returncode, 0)
+        self.assertEqual(run().stdout.strip().splitlines()[-1], "(['spaces/DM1', 'spaces/S1'], {'users/1': 'Zed'})")
+        self.assertEqual(self.needed("off", "gchat").returncode, 0)
+        self.assertEqual(run().stdout.strip().splitlines()[-1], "([], {'users/1': 'Zed'})")
+
+
 class OwnerSessionNeverInHome(unittest.TestCase):
     """Claude never keeps "trust this folder" for the home folder, so a bot-started owner session there hangs."""
     def test_home_goes_to_default_project(self):

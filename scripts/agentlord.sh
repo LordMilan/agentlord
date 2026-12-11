@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start / stop AgentLord without systemd (macOS, WSL without systemd, a container, a quick try):
-#   scripts/agentlord.sh start     dashboard + the bots of every connector that is on in config/connections.json
+#   scripts/agentlord.sh start     dashboard + task runner (chat-orders) + the bots of every connector that is on
 #   scripts/agentlord.sh stop      stops what this script started (pid files in run/pids/)
 #   scripts/agentlord.sh status    what runs, with the log of each in run/<name>.out
 #   scripts/agentlord.sh restart
@@ -21,7 +21,7 @@ fi
 [ -z "${DASH_PORT:-}" ] && [ -f "$ROOT/run/dash-port" ] && DASH_PORT=$(cat "$ROOT/run/dash-port")
 [ -n "${DASH_PORT:-}" ] && export DASH_PORT
 
-wanted() {  # name script, one per line: the dashboard + the bots of the connectors that are on, minus Not needed
+wanted() {  # name script, one per line: dashboard + task runner + the bots of the connectors that are on, minus Not needed
   echo "dashboard dashboard/laptop_server.py"
   python3 - <<'PY'
 import sys
@@ -33,9 +33,11 @@ try:
 except Exception:
     off = lambda _n: False
 on = {k for k, v in conns.all().items() if v.get("enabled")}
-want = []
+# chat-orders is the dashboard's task runner (New task / Continue / schedules): always started. It also watches
+# Google Chat only when that is set up (2026-12-11: a Teams-only install never started it, so dashboard tasks hung).
+want = [("chat-orders", "bots/chat_orders.py")]
 if "gchat" in on:
-    want += [("gchat-bridge", "bots/gchat_bridge.py"), ("chat-orders", "bots/chat_orders.py")]
+    want += [("gchat-bridge", "bots/gchat_bridge.py")]
 if "teams" in on:
     want += [("teams-requests", "bots/teams_mediator.py"), ("teams-keeper", "bots/teams_keeper.py")]
 if "telegram" in on:

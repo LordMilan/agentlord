@@ -145,8 +145,6 @@ def cmd_check(a):
         row(r["label"], r["ok"], r["detail"], r["need"])
         if not r["ok"] and r["fix"]:
             fixes.append("%s: %s%s" % (r["label"], r["fix"], "" if r["auto"] else "  (manual)"))
-    chrome = next((x for x in ("google-chrome", "chromium", "chromium-browser") if shutil.which(x)), None)
-    row("chrome/chromium (Teams sign-in)", bool(chrome), chrome or "not found", False)
     sysd = shutil.which("systemctl") and _run(["systemctl", "--user", "is-system-running"])[1] in ("running", "degraded")
     row("systemd --user (services)", bool(sysd), "available" if sysd else "not available: use scripts/agentlord.sh",
         False)

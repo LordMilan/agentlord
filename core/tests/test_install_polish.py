@@ -135,6 +135,43 @@ class PhoneAndKeeper(unittest.TestCase):
         self.assertIn("Never offer a second keeper", GUIDE)
 
 
+class TeamsOnlyInterview(unittest.TestCase):
+    """2026-12-11 (reported by a tester, Teams-only install): the interview stopped after the long browser install,
+    the Telegram step was not interviewed, and Google Chat-less installs never got the task runner."""
+
+    def round_(self, title):
+        a = GUIDE.index(title)
+        b = GUIDE.index("\n### ", a + 1)
+        return GUIDE[a:b]
+
+    def test_checklist_and_resume_after_installs(self):
+        self.assertIn("**Keep an interview checklist and tick it.**", GUIDE)
+        self.assertIn("TodoWrite", GUIDE)
+        self.assertIn("**After ANY install step, the very next thing you do is the next unanswered\n  interview "
+                      "question of your checklist**", GUIDE)
+        self.assertIn("run_in_background", GUIDE)
+        self.assertIn("**One decision per question, the recommended option first**", GUIDE)
+
+    def test_browser_only_for_teams(self):
+        self.assertIn("**Which features need a browser:** only Microsoft Teams.", GUIDE)
+        self.assertIn("never install those for AgentLord", GUIDE)
+        r3b = self.round_("### Round 3b")
+        self.assertIn("**Install Google Chrome now\n   (Recommended)**", r3b)
+        self.assertIn("in the background", r3b)
+
+    def test_telegram_is_a_real_interview(self):
+        r3c = self.round_("### Round 3c")
+        for key in ("default No", "AskUserQuestion", "@BotFather", "/newbot", "**Done (Recommended)**",
+                    "do NOT\n      paste it into this chat", "telegram-pair", "TELEGRAM_BOT_TOKEN set",
+                    "TELEGRAM_CHAT_ID set", "tgsend.py", "**Did the test message arrive?**"):
+            self.assertIn(key, r3c, key)
+
+    def test_task_runner_always_installed(self):
+        self.assertIn("`bot-chat-orders` ALWAYS", GUIDE)
+        self.assertIn("**Prove the task runner**", GUIDE)
+        self.assertNotIn("`bot-chat-orders` + `bot-gchat`\n  for Google Chat", GUIDE)
+
+
 class CheckNextStep(unittest.TestCase):
     def test_fresh_check_says_next_step(self):
         tmp = tempfile.mkdtemp(prefix="polish-check-")
