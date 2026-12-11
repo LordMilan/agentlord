@@ -535,7 +535,7 @@ const $=id=>document.getElementById(id);
    [label, description, group] */
 const BOT_NAMES={
   // [label, what it does (1-2 plain sentences), group, connects (sources -> targets)]
-  'chat-orders':['GChat Requests',"Watches the Google Chat DMs and spaces in people.json; turns each teammate ask into an ORDER worker (Claude) on the active computer and tracks it on the board.",'work','Google Chat (DMs, spaces, @mentions, PR links) → ORDER workers → replies in the same thread'],
+  'chat-orders':['Task Runner',"The dashboard's task runner: starts every New task / Continue / scheduled run as an ORDER worker (Claude) on the active computer and tracks it on the board. Needed on every install. When Google Chat is set up it also turns teammates' asks in the people.json DMs and spaces into workers.",'work','Dashboard (New task, Continue, schedules) + Google Chat asks if set up → ORDER workers → replies'],
   'alert-watcher':['Alarm Triage',"Reads alarm cards posted in Chat, has Claude look into each one and posts a short verdict (urgent or not, and why).",'work','Chat alarm spaces → verdict in the alarm thread'],
   'teams-mediator':['Teams Requests',"Reads teammates' Microsoft Teams chats, hands each ask to that person's Claude session (on this computer by default, or on a remote machine if you set one up; their permission switches apply) and posts the replies back in Teams as you. Questions for you go to Telegram and Needs you.",'client','Microsoft Teams (DMs, group chats) → Claude worker → Teams'],
   'teams-keeper':['Teams Login Keeper',"Keeps the Microsoft Teams login signed in (msteams CLI). When Microsoft wants a real sign-in it opens the sign-in page and sends you the Authenticator number on Telegram and in Needs you.",'client','Microsoft Teams login → Telegram + Needs you'],
@@ -849,7 +849,8 @@ async function optSetup(btn,k){const o=OPT_BOTS[k];if(!o)return;btn.disabled=tru
     if(j.ok&&j.name){toast('Started');chatOpen(j.name,j.host||'',{starting:true});}else toast(j.msg||'Could not start');}
   catch(e){toast(''+e);} btn.disabled=false;btn.textContent='Set up with Claude';}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-opt]');if(b){ev.preventDefault();ev.stopPropagation();optSetup(b,b.dataset.opt);}},true);
-const NN_BOTS=['chat-orders','gchat-bridge','alert-watcher','teams-mediator','teams-keeper','telegram','scheduler','claude-cred-push'];
+const NN_BOTS=[  // chat-orders is the task runner: never Not needed (core/needed.py CORE_BOTS)
+  'gchat-bridge','alert-watcher','teams-mediator','teams-keeper','telegram','scheduler','claude-cred-push'];
 function bcCard(b){
   const [cls,lab]=bcStatus(b), I=botInfo(b.name), name=I?I.label:b.name, ds=botDesc(b.name)||b.desc||'', conn=I&&I.conn;
   const ob=b.q==='optional'&&OPT_BOTS[optKey(b.name)];
@@ -912,7 +913,7 @@ function renderLogChips(){
   $('logchips').innerHTML=BOT_GROUPS.filter(g=>by[g[0]].length).map(([k,lab])=>'<div class="lgrp g-'+k+'"><span class="lgrp-n">'+lab+'</span>'+by[k].map(chip).join('')+'</div>').join('');
   $('logchips').querySelectorAll('button').forEach(b=>b.onclick=()=>loadLog(b.dataset.n));
 }
-/* 2026-12-07 ui2: default log = the last one picked, else GChat Requests (chat-orders), else the first */
+/* 2026-12-07 ui2: default log = the last one picked, else Task Runner (chat-orders), else the first */
 function logDefault(){let m='';try{m=localStorage.getItem('logSel')||'';}catch(e){}
   if(m&&logNames.includes(m))return m;
   return logNames.find(n=>(BOT_ALIAS[n]||n)==='chat-orders')||logNames[0];}
@@ -1883,7 +1884,7 @@ async function neededSet(id,on){
   try{loadGroups(true);}catch(e){} try{refresh();}catch(e){}}
 const CONN_AI={gchat:'Set up Google Chat for AgentLord on this computer: follow Round 3a of INSTALL_WITH_AI.md (OAuth Desktop client, sign-in, which spaces and people). Interview me first.',
   teams:'Set up Teams (Microsoft Teams) for AgentLord on this computer: follow Round 3b of INSTALL_WITH_AI.md (msteams sign-in, my Teams identity, where tasks run, which chats and people). Interview me first.',
-  telegram:'Set up Telegram for AgentLord: follow Round 3c of INSTALL_WITH_AI.md (BotFather token into config/env.secret, pair code). Interview me first.'};
+  telegram:'Set up Telegram for AgentLord: follow Round 3c of INSTALL_WITH_AI.md. Interview me step by step with AskUserQuestion (one screen at a time: BotFather bot, token into config/env.secret by me, pair code, test message), the recommended option first.'};
 async function connAi(b,id){b.disabled=true;b.textContent='Starting\u2026';
   const cn=(id==='gchat'?'Google Chat':id==='teams'?'Teams':'Telegram');
   try{const j=await post({action:'worker_request',label:cn+' setup',cwd:'app',text:'My request: "Set up '+cn+'"\n\n'+(CONN_AI[id]||CONN_AI.gchat)});

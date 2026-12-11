@@ -651,11 +651,20 @@ function hxAlert(){
 
 /* Teams tasks run on this computer (executor local, the default) unless a remote machine is set up */
 function hxTeamsLocal(){const t=(grpData&&grpData.connections||[]).find(c=>c.id==='teams');return !t||t.executor!=='remote';}
-/* ---------- topology: two workspace lanes (Google Chat team / Teams client) + a slim Core strip ---------- */
+/* 2026-12-11 (a Teams-only install showed GOOGLE CHAT boxes): the topology draws only what is set up here. A connector
+   is drawn when it is set up (connected, or set up once and now failing) or switched on in config/connections.json;
+   never when it is Not needed or was never set up. Until /api/groups is read no connector is drawn. The DASHBOARD ->
+   Task Runner (chat-orders) path is always drawn: every New task / Continue goes that way, with or without a chat app. */
+function hxTopoShow(G){
+  const c=id=>(G||[]).find(x=>x.id===id), on=x=>!!x&&x.status!=='not_needed'&&(x.status==='connected'||x.status==='broken'||!!x.enabled);
+  return {gchat:on(c('gchat')),teams:on(c('teams')),telegram:on(c('telegram'))};
+}
+/* ---------- topology: workspace lanes (dashboard + Google Chat tasks / Teams client) + a slim Core strip ---------- */
 function hxTopo(){
   const S=hxS(), svg=$('hxTopo'); if(!svg)return;
   const wide=svg.parentNode.clientWidth>=560;
-  const G=grpData&&grpData.connections?grpData.connections:[], con=id=>G.find(c=>c.id===id);
+  const G=grpData&&grpData.connections?grpData.connections:[], con=id=>G.find(c=>c.id===id), sh=hxTopoShow(G);
+  const coreIds=[sh.telegram&&'c0',sh.gchat&&'c1','c2'].filter(Boolean);  // c0 Telegram, c1 Notes -> Claude, c2 tmux
   const PA=hxRecent(), A=HX.act||{};
   // Teams workers run on the client workspace's executor (local or remote): drawn under it in the client lane, never
   // in the work lane's workers column (which shows laptop/phone ORDER workers only)
@@ -671,20 +680,24 @@ function hxTopo(){
     // 2026-12-07 flow: SOURCES -> HOST LEASE -> LAPTOP/PHONE -> BOTS -> WORKERS, left to right
     const X=[72,246,392,560,752], gap=50, ys=(n,top,h)=>Array.from({length:n},(_,i)=>top+(h-(n-1)*gap)/2+i*gap);
     let y=26; const top=y;
-    const hM=Math.max(3,nW)*gap+22; lanes.push(['work',LANE_W,y,hM]);
-    N('ms0',{x:X[0],y:y+18+(hM-18)/2-14,w:128,cw:6.2});
+    const hM=Math.max(3,nW)*gap+22; lanes.push(['work',sh.gchat?LANE_W:'TASKS',y,hM]);
+    // sources of the work lane: Google Chat (only when set up) and the dashboard (always)
+    const src=sh.gchat?['ms0','dash']:['dash'];
+    ys(src.length,y+18,hM-18).forEach((yy,i)=>N(src[i],{x:X[0],y:yy,w:128,cw:6.2}));
     ys(3,y+18,hM-18).forEach((yy,i)=>N('mb'+i,{x:X[3],y:yy,w:150}));
     ys(nW,y+18,hM-18).forEach((yy,i)=>N('w'+i,{x:X[4],y:yy,w:150}));
-    y+=hM+10; const hD=Math.max(3*gap+52,(1+Math.max(1,dk.length))*gap+70); lanes.push(['client',LANE_C,y,hD]);
-    ys(3,y+18,hD-18).forEach((yy,i)=>N(['tm0','sx','ds0'][i],{x:X[0],y:yy,w:128,cw:6.2}));  // Teams (sx/ds0: spare source slots)
-    ys(4,y+18,hD-18).forEach((yy,i)=>N('db'+i,{x:X[3],y:yy,w:150}));
-    N('ws',{x:X[4],y:y+50,w:150});
-    (dk.length?dk:[0]).forEach((_,i)=>N('dw'+i,{x:X[4],y:y+50+(i+1)*gap+4,w:150}));
-    const mid=(top+18+y+hD)/2;
+    y+=hM+10;
+    if(sh.teams){const hD=Math.max(3*gap+52,(1+Math.max(1,dk.length))*gap+70); lanes.push(['client',LANE_C,y,hD]);
+      ys(3,y+18,hD-18).forEach((yy,i)=>N(['tm0','sx','ds0'][i],{x:X[0],y:yy,w:128,cw:6.2}));  // Teams (sx/ds0: spare source slots)
+      ys(4,y+18,hD-18).forEach((yy,i)=>N('db'+i,{x:X[3],y:yy,w:150}));
+      N('ws',{x:X[4],y:y+50,w:150});
+      (dk.length?dk:[0]).forEach((_,i)=>N('dw'+i,{x:X[4],y:y+50+(i+1)*gap+4,w:150}));
+      y+=hD+10;}
+    const mid=(top+18+y-10)/2;
     N('lease',{x:X[1],y:mid,w:124,cw:6.2});
     N('laptop',{x:X[2],y:mid-46,w:124,cw:6.2}); N('phone',{x:X[2],y:mid+46,w:124,cw:6.2});
-    y+=hD+10; const hC=64; lanes.push(['core','CORE',y,hC]);
-    const cx=[W/2-240,W/2,W/2+240]; ['c0','c1','c2'].forEach((id,i)=>N(id,{x:cx[i],y:y+38,w:150,cw:6.4}));
+    const hC=64; lanes.push(['core','CORE',y,hC]);
+    coreIds.forEach((id,i)=>N(id,{x:W/2+(i-(coreIds.length-1)/2)*240,y:y+38,w:150,cw:6.4}));
     H=y+hC+4;
   }else{
     const row=(n,y)=>Array.from({length:n},(_,i)=>[W/2+(i-(n-1)/2)*(W-124)/2,y]);  // 2026-12-07: centred, same spacing for 1-3 boxes
@@ -692,40 +705,49 @@ function hxTopo(){
     const hT=24+50; lanes.push(['ctl','CONTROL',y,hT]);
     row(3,y+46).forEach(([x,yy],i)=>N(['phone','lease','laptop'][i],{x,y:yy}));
     y+=hT+8;
-    const wr=Math.ceil(nW/3), hM=20+3*58+(wr-1)*48+8; lanes.push(['work',LANE_W,y,hM]);
-    N('ms0',{x:W/2,y:y+40,w:150});
+    const wr=Math.ceil(nW/3), hM=20+3*58+(wr-1)*48+8; lanes.push(['work',sh.gchat?LANE_W:'TASKS',y,hM]);
+    const src=sh.gchat?['ms0','dash']:['dash'];
+    row(src.length,y+40).forEach(([x,yy],i)=>N(src[i],{x,y:yy,cw:5.7}));
     row(3,y+98).forEach(([x,yy],i)=>N('mb'+i,{x,y:yy,cw:5.7}));
     for(let r=0;r<wr;r++)row(Math.min(3,nW-r*3),y+156+r*48).forEach(([x,yy],i)=>N('w'+(r*3+i),{x,y:yy}));
     y+=hM+8;
-    const hD=20+4*58+48; lanes.push(['client',LANE_C,y,hD]);
-    row(3,y+40).forEach(([x,yy],i)=>N(['tm0','sx','ds0'][i],{x,y:yy,cw:5.7}));
-    row(2,y+98).forEach(([x,yy],i)=>N('db'+i,{x,y:yy,cw:5.7}));
-    row(2,y+156).forEach(([x,yy],i)=>N('db'+(i+2),{x,y:yy,cw:5.7}));
-    N('ws',{x:W/2,y:y+214,w:150});
-    row(Math.max(1,dk.length),y+262).forEach(([x,yy],i)=>N('dw'+i,{x,y:yy,cw:5.7}));
-    y+=hD+8; const hC=20+50; lanes.push(['core','CORE',y,hC]);
-    row(3,y+40).forEach(([x,yy],i)=>N(['c0','c1','c2'][i],{x,y:yy,cw:5.7}));
+    if(sh.teams){const hD=20+4*58+48; lanes.push(['client',LANE_C,y,hD]);
+      row(3,y+40).forEach(([x,yy],i)=>N(['tm0','sx','ds0'][i],{x,y:yy,cw:5.7}));
+      row(2,y+98).forEach(([x,yy],i)=>N('db'+i,{x,y:yy,cw:5.7}));
+      row(2,y+156).forEach(([x,yy],i)=>N('db'+(i+2),{x,y:yy,cw:5.7}));
+      N('ws',{x:W/2,y:y+214,w:150});
+      row(Math.max(1,dk.length),y+262).forEach(([x,yy],i)=>N('dw'+i,{x,y:yy,cw:5.7}));
+      y+=hD+8;}
+    const hC=20+50; lanes.push(['core','CORE',y,hC]);
+    row(coreIds.length,y+40).forEach(([x,yy],i)=>N(coreIds[i],{x,y:yy,cw:5.7}));
     H=y+hC+4;
   }
-  // ----- work lane (Google Chat team) -----
+  // ----- work lane (the dashboard's own tasks + Google Chat when it is set up) -----
   const gc=con('gchat'), gOn=gc&&gc.connected, gQ=gc&&hxConnQ(gc);
-  Object.assign(nodes.ms0,{label:'GOOGLE CHAT',sub:!gc?'reading...':gQ?gQ:gOn?LANE_W+' · '+((gc.watching||{}).spaces||0)+'sp '+((gc.watching||{}).dms||0)+'dm':'disconnected',c:!gc||gQ?'idle':gOn?'run':'down',k:'conn'});
+  if(sh.gchat)Object.assign(nodes.ms0,{label:'GOOGLE CHAT',sub:gQ?gQ:gOn?LANE_W+' · '+((gc.watching||{}).spaces||0)+'sp '+((gc.watching||{}).dms||0)+'dm':'disconnected',c:gQ?'idle':gOn?'run':'down',k:'conn'});
+  const tr0=st('chat-orders');
+  Object.assign(nodes.dash,{label:'DASHBOARD',sub:'your own tasks',c:'run',
+    tip:'Your own tasks from this dashboard (New task, Continue, schedules) go to the Task Runner (chat-orders), which starts a Claude worker for each'});
   // the owner's own notes space goes through gchat-bridge (Core); spare source slots (sx, ds0) stay undrawn
   // moving packets only on BUSY links (a running worker, a bot processing right now)
   const nowS=Date.now()/1000, wkBusy=P.some(p=>p.st==='work'&&p.kind==='order');
   const busyBot={'chat-orders':wkBusy};
   [['chat-orders',0],['scheduler',1]].forEach(([k,i])=>{const x=st(k);
     Object.assign(nodes['mb'+i],{label:botLabel(k),sub:k+' '+({run:'on',remote:'remote',idle:'idle',down:'down'}[x.c]||x.c),c:x.c,k:'bots',cls:'bt',tip:botLabel(k)+' ('+k+'): '+botDesc(k)+' — '+x.t});
-    if(!wide)edges.push(['ms0','mb'+i,!gOn?(gQ?'idle':'down'):x.c==='run'?(busyBot[k]?'busy':'on'):x.c==='remote'?'rm':x.c==='down'?'down':'idle']);
+    if(!wide){if(sh.gchat)edges.push(['ms0','mb'+i,!gOn?(gQ?'idle':'down'):x.c==='run'?(busyBot[k]?'busy':'on'):x.c==='remote'?'rm':x.c==='down'?'down':'idle']);}
     else edges.push([act||'laptop','mb'+i,(x.c==='run'||x.c==='remote')&&busyBot[k]?'busy':x.c==='run'||x.c==='remote'?'on':x.c==='down'?'down':'idle']);});
-  if(wide)edges.push(['ms0','lease',gOn?'on':gQ?'idle':'down']);
+  if(wide&&sh.gchat)edges.push(['ms0','lease',gOn?'on':gQ?'idle':'down']);
+  // dashboard -> Task Runner: always (wide: through the host that runs the bots, like every source)
+  const dE=tr0.c==='down'?'down':tr0.c==='run'||tr0.c==='remote'?'on':'idle';
+  edges.push(wide?['dash','lease',dE]:['dash','mb0',dE==='on'&&wkBusy?'busy':dE]);
   if(!wk.length)Object.assign(nodes.w0,{label:'no recent workers',sub:'idle · waiting for asks',c:'idle',cls:'off'});
   wk.forEach((p,i)=>{Object.assign(nodes['w'+i],{label:p.name+' · '+userOf(p.who),sub:p.st==='work'?(p.hint||'running'):p.title,
       tip:p.name+' ('+p.who+', '+p.host+') · '+HX_W[p.st].toLowerCase()+' · '+(p.ended?hxWhen(p):hxAgo(p.t)+' ago')+'\n'+p.ask,
       c:p.st==='work'?'run':p.st==='wait'?'wait':'idle',cls:p.st==='work'?'work':p.ended?'off ended':'',open:p});
     if(p.kind==='order')edges.push(['mb0','w'+i,p.st==='work'?'busy':p.st==='wait'?'wt':p.ended?'off':'idle']);});
   if(more)Object.assign(nodes['w'+wk.length],{label:'+'+more+' more',sub:'see htop panel',c:'idle',cls:'off'});
-  // ----- client lane (Teams) -----
+  // ----- client lane (Teams): only when Teams is set up here -----
+  if(sh.teams){
   const tr=st('teams-mediator'), tk=st('teams-keeper');
   const tc=con('teams'), tOn=tc&&tc.connected, tQ=tc&&hxConnQ(tc);
   Object.assign(nodes.tm0,{label:'MS TEAMS',sub:!tc?'reading...':tQ?tQ:tOn?LANE_C+' · signed in':'signed out',c:!tc||tQ?'idle':tOn?'run':'down',k:'conn',
@@ -748,8 +770,9 @@ function hxTopo(){
       tip:p.name+' ('+p.who+', session '+(p.session||'TEAMS-*')+') · '+HX_W[p.st].toLowerCase()+'\n'+(p.ask||''),
       c:p.st==='work'?'run':p.st==='wait'?'wait':'idle',cls:p.st==='work'?'work':p.ended?'off ended':'',open:p});
     edges.push(['ws','dw'+i,p.st==='work'?'busy':p.st==='wait'?'wt':p.ended?'off':'idle']);});
-  // ----- Core strip -----
-  [['telegram','c0'],['gchat-bridge','c1']].forEach(([k,id])=>{const x=st(k);
+  }
+  // ----- Core strip (Telegram / Notes -> Claude only when their connector is set up) -----
+  [['telegram','c0'],['gchat-bridge','c1']].filter(([k,id])=>nodes[id]).forEach(([k,id])=>{const x=st(k);
     Object.assign(nodes[id],{label:botLabel(k),sub:({run:'on',remote:'remote',idle:SINGLE?'idle':'standby',down:'down'}[x.c]||x.c),c:x.c,k:'bots',cls:'bt',tip:botLabel(k)+' ('+k+'): '+botDesc(k)+' — '+x.t});});
   const tm=S?hxInfra(HX_INFRA[0],S):{c:'idle',t:'...'};
   Object.assign(nodes.c2,{label:'Session Keeper',sub:'tmux '+({run:'up',down:'down'}[tm.c]||tm.c),c:tm.c,k:'bots',cls:'bt',tip:'Session Keeper: '+botDesc('bot-tmux')+' — '+tm.t});
@@ -772,7 +795,7 @@ function hxTopo(){
   const rm=HXRM.matches;
   let h='';
   lanes.forEach(([k,lab,y,hh])=>{h+='<g class="ln '+k+'"><rect x="2" y="'+y+'" width="'+(W-4)+'" height="'+hh+'" rx="10"/><text class="lnl" x="'+(k==='client'&&wide?W-14:14)+'" y="'+(y+15)+'"'+(k==='client'&&wide?' text-anchor="end"':'')+'>'+esc(lab)+
-    (k==='ctl'?(SINGLE?' · this computer runs the bots':' · '+((act||'?').toUpperCase())+' runs the bots'):k==='core'?' · shared plumbing':k==='work'?' · Google Chat':' · Teams')+'</text></g>';});
+    (k==='ctl'?(SINGLE?' · this computer runs the bots':' · '+((act||'?').toUpperCase())+' runs the bots'):k==='core'?' · shared plumbing':k==='work'?(sh.gchat?' · Google Chat + dashboard':' · your dashboard tasks'):' · Teams')+'</text></g>';});
   if(wide)(SINGLE?['SOURCES','','COMPUTER','BOTS','WORKERS · TARGETS']:['SOURCES','LEASE','HOST','BOTS','WORKERS · TARGETS']).forEach((t,i)=>{h+='<text class="col" x="'+[72,246,392,560,752][i]+'" y="16" text-anchor="middle">'+t+'</text>';});
   let pi=0; HX.ne=0;
   // edge labels sit ON the line (placed after render with getPointAtLength), so they never cover a node

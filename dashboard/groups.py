@@ -524,7 +524,7 @@ def build(host):
     rem = dict(rem or {}, not_needed=needed.off("remote"))
     return {"host": host, "built": int(time.time()), "built_local": _local(time.time()),
             "remote": rem,
-            "connections": [_presence(dict(c, **{k: v for k, v in conns.get(c["id"]).items() if k in ("alias", "poll_s")},
+            "connections": [_presence(dict(c, **{k: v for k, v in conns.get(c["id"]).items() if k in ("alias", "poll_s", "enabled")},
                                            defaults=conns.DEFAULTS.get(c["id"], {})))
                             for c in (google_chat(co, ppl), teams(), telegram())],
             "needed": needed.summary(),

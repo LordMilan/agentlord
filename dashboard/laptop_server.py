@@ -86,7 +86,7 @@ UNITS = [
                  "the phone takes over 10 min after the last beat.", "bot-host.log", None, "full"),
     ("bot-telegram", "Telegram <-> Claude sessions (bridge.py)", "bridge.log", "telegram-bridge", "full"),
     ("bot-gchat", "Notes space in Google Chat -> Claude sessions (gchat-bridge.py)", "gchat-bridge.log", "gchat-bridge", "full"),
-    ("bot-chat-orders", "Teammates' @mentions in Google Chat -> background Claude workers (chat-orders.py)", "chat-orders.log",
+    ("bot-chat-orders", "Task runner: dashboard New task / Continue (+ Google Chat asks if set up) -> Claude workers (chat-orders.py)", "chat-orders.log",
      "chat-orders", "full"),
     ("bot-alert", "Triages alarm cards posted in a Chat space (alert-watcher.py)", "alert-watcher.log",
      "alert-watcher", "full"),

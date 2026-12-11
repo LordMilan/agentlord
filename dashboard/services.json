@@ -93,7 +93,7 @@
     },
     {
       "name": "chat-orders",
-      "desc": "Teammates' Google Chat asks to the owner (not acks) -> background Claude workers, notices to Telegram",
+      "desc": "Task runner: the dashboard's New task / Continue (+ teammates' Google Chat asks when set up) -> background Claude workers",
       "match": "{repo}/bots/chat_orders.py",
       "cmd": [
         "python3",

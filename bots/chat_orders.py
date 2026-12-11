@@ -36,10 +36,14 @@ import claude_login  # is the worker's Claude config dir logged in? (core/claude
 import replystyle  # default reply style for Chat / Teams workers (core/replystyle.py)
 import workdirs  # where workers run: project folder + Claude config folder (core/workdirs.py)
 
-SPACES = dict(people.section("chat_orders")["spaces"])  # space -> name (people.json)
-SENDERS = {people.user(k): people.name(k) for k in people.section("chat_orders")["senders"]}
+# Google Chat settings (people.json "chat_orders"). All empty without Google Chat (a Teams-only or dashboard-only
+# install): then this bot never polls Chat and only runs the dashboard's New task / Continue requests (it is the
+# dashboard's task runner on every install). Unknown keys in senders/dms are skipped, never a crash at import.
+_CO = people.section("chat_orders")
+SPACES = dict(_CO.get("spaces") or {})  # space -> name (people.json)
+SENDERS = {people.user(k): people.name(k) for k in (_CO.get("senders") or []) if k in people.PEOPLE}
 # DMs between the owner and a sender: every message there is addressed to the owner
-DMS = {people.dm(k): people.user(k) for k in people.section("chat_orders")["dms"]}
+DMS = {people.dm(k): people.user(k) for k in (_CO.get("dms") or []) if people.PEOPLE.get(k, {}).get("dm")}
 CHITCHAT = re.compile(r"(?i)^(@\S+\s+)*(ok(ay)?|k+|noted|thanks?|thank you|thx|ty|tq|cool|great|nice|got it|sure|done|"
                       r"ok bro|noted,? thanks?|ok,? thanks?|perfect|awesome|alright|"
                       r"[\U0001F44D\U0001F64F\U0001F600-\U0001F64F\u2705\u2764\uFE0F\s]+)[\s!.,]*"
@@ -521,7 +525,7 @@ def handle(state, space, key, sender, text, thread):
 # ---------------------------------------------------------------------------
 REQ_DIR = os.path.join(bridge.DIR, "orders", "requests")
 LINKS = os.path.join(bridge.DIR, "orders", "continued.json")  # {new worker: old order it continues}
-NOTES_SPACE = people.section("chat_orders").get("notes_space") or ""  # the owner's private notes space
+NOTES_SPACE = _CO.get("notes_space") or ""  # the owner's private notes space
 
 OWNER_RULES = """You are a background worker started by {owner} from the bot dashboard (not by a teammate's
 Chat message). Do it the way {owner}'s own Claude session would: follow the repo's CLAUDE.md and skills, and
@@ -846,6 +850,28 @@ def nap(total, state, tick=1.0):
         time.sleep(min(tick, left))
 
 
+def gchat_on():
+    """Poll Google Chat only when it is set up here: the gchat connector is on (config/connections.json), not marked
+    Not needed (core/needed.py) and people.json names at least one space or DM. Read every loop, so switching Google
+    Chat on or off in Settings needs no restart. Without it this bot is only the dashboard's task runner."""
+    if not (SPACES or DMS):
+        return False
+    try:
+        import needed
+        if needed.off("gchat"):
+            return False
+    except Exception:
+        pass
+    try:
+        return bool(conns.enabled("gchat"))
+    except Exception:
+        return True
+
+
+def chat_spaces():
+    return list(SPACES) + list(DMS) if gchat_on() else []
+
+
 def main():
     bridge.ensure_tmux_server()
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -854,7 +880,11 @@ def main():
     state.setdefault("threads", {})
     for sp in list(SPACES) + list(DMS):
         state["since"].setdefault(sp, now)  # first run: start from now, no replay
-    log("chat-orders watching", ", ".join(SPACES.values()), "+ DMs with", ", ".join(SENDERS[u] for u in DMS.values()))
+    if gchat_on():
+        log("chat-orders (task runner) watching", ", ".join(SPACES.values()), "+ DMs with",
+            ", ".join(SENDERS.get(u, u) for u in DMS.values()), "+ dashboard requests")
+    else:
+        log("chat-orders (task runner): Google Chat not set up here, serving dashboard New task / Continue requests only")
     down_since = None
     gate = lease.Gate("chat-orders")
     while True:
@@ -865,13 +895,14 @@ def main():
             for sp in list(SPACES) + list(DMS):
                 state["since"].setdefault(sp, now)
         ok = 0
-        for sp in list(SPACES) + list(DMS):
+        watch = chat_spaces()
+        for sp in watch:
             try:
                 (poll_dm if sp in DMS else poll_space)(state, sp)
                 ok += 1
             except Exception as e:  # network blips, phone sleeping, no Claude login
                 log("poll error", sp, e)
-        if ok == 0 and down_since is None:
+        if watch and ok == 0 and down_since is None:
             down_since = time.time()
         elif ok and down_since:
             mins = (time.time() - down_since) / 60
@@ -883,10 +914,11 @@ def main():
             poll_requests(state)  # workers the owner starts from the dashboard
         except Exception as e:
             log("dashboard request error", e)
-        try:
-            ack_check(state)
-        except Exception as e:
-            log("ack check error", e)
+        if watch:
+            try:
+                ack_check(state)  # Google Chat acks only
+            except Exception as e:
+                log("ack check error", e)
         try:
             unsent_check()
         except Exception as e:

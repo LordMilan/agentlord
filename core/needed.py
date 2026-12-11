@@ -32,7 +32,7 @@ CONNECTORS = {
 
 # canonical bot id -> (label, laptop systemd unit, lease/phone service name)
 BOTS = {
-    "chat-orders": ("GChat Requests", "bot-chat-orders", "chat-orders"),
+    "chat-orders": ("Task Runner", "bot-chat-orders", "chat-orders"),
     "gchat-bridge": ("Notes -> Claude", "bot-gchat", "gchat-bridge"),
     "alert-watcher": ("Alarm Triage", "bot-alert", "alert-watcher"),
     "teams-mediator": ("Teams Requests", "bot-teams-requests", "teams-requests"),
@@ -107,14 +107,19 @@ for _k, _v in OPTIONAL.items():
     _v["prompt"] = _v["prompt"].replace("{id}", _k)
 TWO_HOST = ("bot-host", "order-sync", "cred-sync", "claude-cred-push")
 
-# bots that only make sense with their connector
+# bots that only make sense with their connector. chat-orders is NOT one of them: it is the dashboard's task runner
+# (New task / Continue) on every install and only also watches Google Chat when that is set up (2026-12-11, a
+# Teams-only install: `needed off gchat` idled it, and every dashboard task timed out on "Starting worker").
 CONNECTOR_BOTS = {
-    "gchat": ["chat-orders", "gchat-bridge", "alert-watcher"],
+    "gchat": ["gchat-bridge", "alert-watcher"],
     "teams": ["teams-mediator", "teams-keeper"],
     "telegram": ["telegram"],
     "phone": ["claude-cred-push", "cred-sync"],
     "remote": [],
 }
+
+# bots every install needs: never Not needed (an old needed.json entry for one is ignored, `off` is refused)
+CORE_BOTS = ("chat-orders",)
 
 # every other name a bot is known by (unit, phone service, lease gate, log stem) -> canonical id
 ALIASES = {}
@@ -151,8 +156,9 @@ def _raw():
 
 
 def off_set():
-    """Every id marked Not needed (connectors and bots), canonical ids."""
-    return {k for k, v in _raw().items() if v}
+    """Every id marked Not needed (connectors and bots), canonical ids. CORE_BOTS never (an install from before
+    2026-12-11 may still carry "chat-orders": true from `needed off gchat`)."""
+    return {k for k, v in _raw().items() if v and k not in CORE_BOTS}
 
 
 def off(name):
@@ -175,6 +181,8 @@ def set_needed(name, needed):
     k = canon(name)
     if not k:
         return False, "unknown connector or bot: %s" % name, []
+    if not needed and k in CORE_BOTS:
+        return False, "%s is the dashboard's task runner (New task / Continue): every install needs it" % BOTS[k][0], []
     ids = [k] + (bots_of(k) if k in CONNECTORS else [])
     note = ""
     if needed and "teams-keeper" in ids and k != "teams-keeper" and keeper_elsewhere():

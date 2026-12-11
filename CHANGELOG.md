@@ -10,6 +10,35 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Fix (Microsoft Teams ONLY install, reported by a tester): a dashboard **New task** sat on "Starting worker" and
+  timed out after about 90 s. `bots/chat_orders.py` is the dashboard's **task runner** (New task, Continue,
+  schedules), but without Google Chat it never ran: `core/people.py` exited when `config/people.json` was missing,
+  `needed off gchat` also marked it Not needed, and `scripts/agentlord.sh` / the install guide only started it with
+  Google Chat. Now `people.json` is optional (an empty directory), chat-orders polls Google Chat only when it is on,
+  not Not needed and has spaces or DMs (otherwise it only serves dashboard requests), it is always started and
+  installed, and it can never be marked Not needed (an old `"chat-orders": true` in `config/local/needed.json` is
+  ignored). It is shown as **Task Runner (chat-orders)** everywhere (was "GChat Requests" / "Team Requests").
+- Home's network topology draws only what is set up: no GOOGLE CHAT source, Notes -> Claude box or Google Chat lane
+  title when Google Chat is Not needed or never set up; the Teams lane (MS TEAMS + Teams Requests) only when Teams is
+  on; Telegram only when set up; the DASHBOARD -> Task Runner path always.
+- `setup.py check` / `deps`: the browser row is now "Chrome (Teams sign-in)": only the Teams sign-in uses a browser,
+  and it must be Google Chrome (or Edge); a plain chromium no longer counts. Shown as not needed until Teams is on.
+- Install interview: the installing Claude keeps a checklist of rounds and ticks it, tells you before a long install,
+  runs it in the background and always resumes with the next question (it once stopped interviewing after a
+  Chromium install); never installs Chromium / Playwright browsers; asks one decision per question with the
+  recommended option first. The Telegram round is a real step-by-step interview (BotFather, token into
+  `config/env.secret` by you, pair code, test message).
+
+**Update steps**
+
+1. `git pull --ff-only`.
+2. Restart so the task runner starts. With systemd: if `systemctl --user cat bot-chat-orders` finds no unit, copy
+   `deploy/laptop/systemd/bot-chat-orders.service` to `~/.config/systemd/user/` with the paths adjusted to this
+   folder and run `systemctl --user daemon-reload`; then `systemctl --user enable --now bot-chat-orders` and
+   `systemctl --user restart bot-dashboard` (never `bot-tmux`). Without systemd: `scripts/agentlord.sh restart`.
+3. Check: `python3 core/needed.py list` shows `chat-orders  Task Runner  needed`, and a New task in the dashboard
+   reaches "Claude starting" within seconds.
+
 - Docs: the promo now has an English voiceover and plays on the project site (GitHub Pages from `docs/`,
   https://lordmilan.github.io/agentlord/); the README shows a short silent teaser that links there.
 

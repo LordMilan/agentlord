@@ -155,6 +155,41 @@ class Others(Base):
         self.assertIn("fix (automatic): python3 scripts/setup.py deps --install node", out)
 
 
+class Browser(Base):
+    """2026-12-11: only the Teams sign-in needs a browser, and it must be Google Chrome / Edge (msteams opens
+    Playwright channel "chrome"); a plain chromium never counts, and without Teams it is not needed at all."""
+
+    def test_not_needed_without_teams(self):
+        with mock.patch.object(deps, "BROWSER_PATHS", ()):
+            r = deps.check_browser()
+        self.assertFalse(r["need"])
+        self.assertFalse(r["ok"])
+        self.assertIn("not needed", r["detail"])
+        self.assertEqual(r["fix"], "")
+        self.assertFalse(r["auto"])
+
+    def test_needed_with_teams_and_chromium_does_not_count(self):
+        self.path_tools["chromium"] = "/usr/bin/chromium"
+        self.path_tools["chromium-browser"] = "/usr/bin/chromium-browser"
+        with mock.patch.object(deps, "_teams_on", return_value=True), mock.patch.object(deps, "BROWSER_PATHS", ()):
+            r = deps.check_browser()
+        self.assertTrue(r["need"])
+        self.assertFalse(r["ok"])
+        self.assertIn("Google Chrome", r["fix"])
+        self.assertIn("background", r["fix"])
+        self.assertFalse(r["auto"])  # a system install: never run by the setup itself
+
+    def test_chrome_found(self):
+        chrome = os.path.join(self.home, "google-chrome")
+        open(chrome, "w").close()  # _which wants the file to exist
+        self.path_tools["google-chrome"] = chrome
+        with mock.patch.object(deps, "_teams_on", return_value=True):
+            r = deps.check_browser()
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["detail"], chrome)
+        self.assertIn("browser", [x["id"] for x in deps.status()])
+
+
 class Wiring(unittest.TestCase):
     def test_setup_check_and_deps_are_allowed_and_documented(self):
         import json

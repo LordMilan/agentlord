@@ -85,11 +85,29 @@ class T(unittest.TestCase):
         self.assertIsNone(needed.quiet("bot-alert", {}))
         self.assertFalse(needed.set_optional("chat-orders", True)[0])
 
-    def test_gchat_marks_three_bots(self):
+    def test_gchat_marks_its_bots_not_the_task_runner(self):
+        """2026-12-11 (Teams-only install, reported by a tester): `needed off gchat` also idled chat-orders, which
+        is the dashboard's task runner, so every New task timed out on "Starting worker"."""
         needed.set_needed("gchat", False)
-        for b in ("bot-chat-orders", "bot-gchat", "alert-watcher"):
+        for b in ("bot-gchat", "gchat-bridge", "alert-watcher"):
             self.assertTrue(needed.off(b), b)
-        self.assertFalse(needed.off("scheduler"))
+        for b in ("bot-chat-orders", "chat-orders", "scheduler"):
+            self.assertFalse(needed.off(b), b)
+        self.assertNotIn("chat-orders", needed.bots_of("gchat"))
+        self.assertIsNone(needed.conn_of("chat-orders"))
+
+    def test_task_runner_is_never_not_needed(self):
+        config.save_local("needed", {"not_needed": {"chat-orders": True, "gchat": True}})  # an install from before
+        self.assertFalse(needed.off("chat-orders"))
+        self.assertNotIn("chat-orders", needed.summary()["bots"])
+        ok, msg, ids = needed.set_needed("bot-chat-orders", False)
+        self.assertFalse(ok)
+        self.assertIn("task runner", msg)
+        self.assertEqual(ids, [])
+        self.assertTrue(needed.set_needed("chat-orders", True)[0])  # Enable stays harmless
+        import lease
+        self.assertFalse(lease.not_needed("chat-orders"))
+        self.assertEqual(needed.BOTS["chat-orders"][0], "Task Runner")
 
     def test_unknown_is_refused(self):
         ok, msg, ids = needed.set_needed("fax", False)
@@ -97,9 +115,12 @@ class T(unittest.TestCase):
         self.assertEqual(ids, [])
 
     def test_quiet_reasons(self):
-        self.assertIsNone(needed.quiet("bot-chat-orders", {"gchat": "connected"}))
-        self.assertEqual(needed.quiet("bot-chat-orders", {"gchat": "not_set_up"}), "not_set_up")
-        self.assertIsNone(needed.quiet("bot-chat-orders", {"gchat": "broken"}))  # set up once, now failing = real problem
+        self.assertIsNone(needed.quiet("bot-gchat", {"gchat": "connected"}))
+        self.assertEqual(needed.quiet("bot-gchat", {"gchat": "not_set_up"}), "not_set_up")
+        self.assertIsNone(needed.quiet("bot-gchat", {"gchat": "broken"}))  # set up once, now failing = real problem
+        # the task runner is needed without Google Chat: stopped = a real problem, never quiet
+        self.assertIsNone(needed.quiet("bot-chat-orders", {"gchat": "not_set_up"}))
+        self.assertIsNone(needed.quiet("bot-chat-orders", {"gchat": "not_needed"}))
         self.assertEqual(needed.quiet("bot-scheduler", {}, installed=False), "not_installed")
         needed.set_needed("bot-scheduler", False)
         self.assertEqual(needed.quiet("bot-scheduler", {}), "not_needed")

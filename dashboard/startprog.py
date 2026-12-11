@@ -3,7 +3,7 @@
 A worker the owner starts from the dashboard goes through four steps, each read from a real signal:
 
   saved    Request saved        orders/requests/<ts>-<ORDER>.json exists (written by activity.worker_request)
-  worker   Starting worker      the Team Requests bot (bots/chat_orders.py) picked it up and the tmux session exists
+  worker   Starting worker      the task runner (chat-orders, bots/chat_orders.py) picked it up and the tmux session exists
   claude   Claude starting      the pane shows Claude's prompt box (process up, config dir, folder trust ok)
   reading  Reading your setup   the task was typed in; the transcript grows (tool calls) until the first reply
 
@@ -67,15 +67,17 @@ def progress(sig, now):
         out["phase"] = "worker"
         st["worker"].update(state="run", secs=_secs(w0, now),
                             detail="session created, starting" if s.get("picked_t") else
-                            ("waiting for the Team Requests bot" if s.get("req_t") else "creating the session"))
+                            ("waiting for the task runner (chat-orders)" if s.get("req_t") else "creating the session"))
         if _secs(w0, now) > PICKUP_S:
             if s.get("req_t") and not s.get("picked_t"):
-                return fail("worker", "The Team Requests bot has not picked the request up after %d s." % _secs(w0, now),
-                            "Settings > Bots: Team Requests (chat-orders) must be running on this computer, and this "
-                            "computer must be the active one. Start it there; the request is kept and starts then.",
+                return fail("worker", "The task runner (chat-orders) has not picked the request up after %d s." % _secs(w0, now),
+                            "Settings > Bots: Task Runner (chat-orders) runs every dashboard task, with or without Google "
+                            "Chat; it must be running on this computer, and this computer must be the active one. "
+                            "Start it there (systemctl --user start bot-chat-orders, or scripts/agentlord.sh start); "
+                            "the request is kept and starts then.",
                             again=False)
             return fail("worker", "No worker session after %d s." % _secs(w0, now),
-                        "Open Settings > Logs > Team Requests for the error, or press Start again.")
+                        "Open Settings > Logs > Task Runner for the error, or press Start again.")
         return fin()
     tmux_t = s.get("tmux_t") or s.get("picked_t") or w0
     st["worker"].update(state="done", secs=_secs(w0, tmux_t))
@@ -96,7 +98,7 @@ def progress(sig, now):
         st["claude"].update(state="run", secs=_secs(tmux_t, now), detail="loading Claude Code")
         if not s.get("live") and _secs(tmux_t, now) > 5:
             return fail("claude", "The worker session ended before Claude was up.",
-                        "Open Settings > Logs > Team Requests, then press Start again.")
+                        "Open Settings > Logs > Task Runner, then press Start again.")
         if _secs(tmux_t, now) > PROMPT_S:
             return fail("claude", "Claude has not shown its prompt after %d s." % _secs(tmux_t, now),
                         "Open the session screen (menu > Screen): it may wait on something the dashboard cannot read.")

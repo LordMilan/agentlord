@@ -56,8 +56,26 @@ You are installing AgentLord for the person in front of you. Work in this reposi
   sign-up, and pasting a token into the file or field you point them to. Walk them through those screen by screen.
 - **Interview, don't assume.** Ask with your question tool (AskUserQuestion: short header, 2-4 options, a one-line
   description per option, multiSelect where several apply). The dashboard and the terminal both show it as an
-  arrow-key picker. Ask in small rounds (max 4 questions per round), in the order below. Skip questions whose answer
-  follows from an earlier one. **Never add your own "Other" option** ("Use another name", "Something else", "Type
+  arrow-key picker. **One decision per question, the recommended option first** (label it "(Recommended)"), and a
+  free-text answer (a name, a path, a token location) is still asked with AskUserQuestion: offer the detected or
+  default value as the first option and let the built-in "Type something else" take the rest. Never ask a setup
+  question as plain prose that the person has to answer by typing settings themselves. Ask in small rounds (max 4
+  questions per round), in the order below. Skip questions whose answer follows from an earlier one.
+- **Keep an interview checklist and tick it.** Before Round 0, make a todo list (your TodoWrite tool) with one item
+  per round: Round 0 check, Round 1 about you, Round 1b projects, Round 2 connectors, one item for each connector
+  round they choose (3a Google Chat, 3b Teams, 3c Telegram), Round 4 workspaces / rules / safety, Round 5 extras,
+  Round 6 start and verify. Tick an item only when its questions are answered AND its commands are verified. Before
+  you end a turn, look at the list: an unticked round means you go on with its next question. The install is done
+  only when every item is ticked (or marked Not needed with the person's OK).
+- **Long installs never end the interview.** Before anything that may take more than about 30 seconds
+  (`setup.py deps --install`, `setup.py teams-install`, Node, Google Chrome, `pip`, `npm`), say in one sentence what
+  it installs, roughly how long it takes, and that you keep asking meanwhile. Run it in the background (the Bash
+  tool's `run_in_background`), then go on with questions that do not depend on it (Round 1 while Node installs,
+  Round 4 while msteams installs). When it finishes, report it in one line ("Node 22 installed") and re-check with
+  `python3 scripts/setup.py check`. **After ANY install step, the very next thing you do is the next unanswered
+  interview question of your checklist**; an install never answers a question for them and never skips a round. If
+  the next question really needs the install (`msteams login` needs msteams and Chrome), say that you are waiting for
+  it and why, show its progress (its output so far), then continue with that question. **Never add your own "Other" option** ("Use another name", "Something else", "Type
   my own", "A different folder"): the picker always ends with its built-in "Type something else" row, so a second
   one only shows the same choice twice. Real choices only; the typed answer covers the rest.
 - **Their data stays local.** Write only to the gitignored files in `config/` (see `config/README.md`): settings to
@@ -100,8 +118,15 @@ and your own Bash tool never sees the variable; `python3 scripts/setup.py check`
 Claude session you run in already has a token in its environment (they started `claude` with
 `CLAUDE_CODE_OAUTH_TOKEN` set), `check` shows "Claude token of this session": ask whether to copy it, then run
 `python3 scripts/setup.py claude-token` (writes `config/env.secret`, mode 600, never prints it) instead of making them
-paste it. Optional, note only: Node 20+ and Chrome/Chromium (needed for Teams), `cryptography` for Python (push
+paste it. Optional, note only: Node 20+ and Google Chrome (Teams only, see below), `cryptography` for Python (push
 notifications), systemd --user (Linux/WSL) for running as services.
+
+**Which features need a browser:** only Microsoft Teams. Its sign-in (`msteams login`, and the Teams Login Keeper's
+silent renew) opens **Google Chrome** (Microsoft Edge on Windows) through Playwright; a plain `chromium` package and
+Playwright's own Chromium download do NOT work for it, so never install those for AgentLord. Google Chat, Telegram,
+the dashboard and the workers need no browser at all. `setup.py check` shows the Chrome row as `--` (not needed)
+until Teams is switched on, and as a missing requirement once it is. Installing Chrome is a system install (sudo):
+ask in Round 3b, only if Teams was chosen.
 
 **Missing dependencies:** `check` lists each one with the exact fix. Run `python3 scripts/setup.py deps --install`:
 it installs everything that can be installed without sudo (Node into `~/.local/share/agentlord/node` or links an
@@ -112,11 +137,12 @@ Then run `check` again.
 
 ### Round 1: about you
 
-1. Your name (shown on your own messages) and timezone (detect from the system, confirm; `check` already prints the
-   current name, e.g. Asia/Kolkata for the legacy Asia/Calcutta).
-2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0). Offer each folder once:
-   `CLAUDE_CONFIG_DIR=~/.claude` and "the default ~/.claude" are the same folder, never two options.
-3. What should the dashboard be called? (default "AgentLord"; also the installed app name).
+1. **Your name** (shown on your own messages): options = the name from `git config user.name` or the login name
+   (Recommended); the built-in typed answer covers the rest. **Timezone**: the detected one first (Recommended;
+   `check` already prints the current name, e.g. Asia/Kolkata for the legacy Asia/Calcutta), typed otherwise.
+2. Which Claude Code config dir(s) workers may use (default: the one found in Round 0, first and Recommended). Offer
+   each folder once: `CLAUDE_CONFIG_DIR=~/.claude` and "the default ~/.claude" are the same folder, never two options.
+3. What should the dashboard be called? **AgentLord (Recommended)**, or typed (also the installed app name).
 4. **A phone as a second computer?** (single select, default first) **No, just this computer (Recommended)** /
    **Yes, an Android phone with Termux** (an optional backup host that takes over the bots when this computer is
    off). No: `python3 core/needed.py off phone` right away, and do not offer the phone again in Round 5. Yes: it is
@@ -171,10 +197,14 @@ Changed later in the dashboard: Settings > Projects ("Change it with Claude").
 
 - **Google Chat** (spaces and DMs of a Google Workspace account)
 - **Teams** (Microsoft Teams chats via the msteams-mcp sign-in, no Azure app needed)
-- **Telegram** (your own remote control: talk to your sessions from the phone)
+- **Telegram** (optional, off unless they pick it: your own remote control from the phone, and where workers ask
+  you questions)
 - **None for now** (dashboard + your own tasks only)
 
-For each chosen connector run its round below.
+For each chosen connector run its round below and add it to your checklist. Whatever they choose, the dashboard's
+own tasks (New task, Continue, schedules) always work: they run through the **task runner** (`chat-orders`,
+`bots/chat_orders.py`), which every install starts, with or without Google Chat. It only also watches Google Chat
+when Google Chat is set up. Never mark it Not needed (`needed.py` refuses).
 
 **Mark what they do not want as Not needed** (right after this round, and again whenever they say no to something
 later: the remote machine in Round 3b, the phone in Round 5). One command per connector; it also marks the bots that
@@ -182,6 +212,7 @@ only exist for it, so they are never started and the dashboard shows them grey "
 
 ```
 python3 core/needed.py off telegram        # or: gchat, teams, remote, phone; a single bot works too (e.g. scheduler)
+                                           # `off gchat` marks Notes -> Claude + Alarm Triage, never the task runner
 python3 core/needed.py list                # what is needed / not needed
 ```
 
@@ -191,11 +222,14 @@ They can undo it any time with the Enable button on the card (Settings > Connect
 
 ### Round 3a: Google Chat
 
-1. Do they already have a Google Cloud OAuth **Desktop** client for the Chat API? If not, walk them through it:
+1. Ask: **"Do you already have a Google Cloud OAuth Desktop client for the Chat API?"** (**No, walk me through it
+   (Recommended)** / **Yes, I have the JSON file**). If not, walk them through it one screen at a time, confirming each
+   with a short AskUserQuestion ("Done" / "I am stuck here"):
    create a project at console.cloud.google.com, enable "Google Chat API", OAuth consent screen (Internal if their
    Workspace allows, else Testing with themselves as test user), Credentials > Create OAuth client ID > Desktop app,
    download the JSON. Explain that a Workspace admin may have to allow it.
-2. Ask for the **path** of the downloaded JSON (do not ask them to paste it). Store the path in `config/people.json`
+2. Ask for the **path** of the downloaded JSON with AskUserQuestion (a `client_secret_*.json` you can see in
+   `~/Downloads` as the first option; never ask them to paste its contents). Store the path in `config/people.json`
    (`owner.credentials`), run the sign-in flow (`python3 scripts/gchat-reauth.py`), confirm the token file exists.
    Already signed in (a token file from an earlier setup)? `python3 scripts/setup.py gchat-cred <path>` copies it into
    `config/local/` (mode 600) and points `people.json` at it.
@@ -211,14 +245,21 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    option's description so the two can be told apart.
 4. Which spaces and which people's DMs should become tasks? `python3 scripts/setup.py gchat-spaces` lists them; let
    them pick (multiSelect). Teammates go into `config/people.json`. None is fine (notes space only).
-5. Alias for this connection (short label on chats, e.g. WORK) and how often to check (default 20 s):
-   `python3 scripts/setup.py conn gchat on --alias WORK --poll 20`.
+5. Alias for this connection (**WORK (Recommended)**, or typed: the short label on chats) and how often to check
+   (**20 s (Recommended)** / **60 s**): `python3 scripts/setup.py conn gchat on --alias WORK --poll 20`.
 
 ### Round 3b: Teams (Microsoft Teams)
 
-1. Install the Teams CLI after asking (one question: user-level, no sudo): `python3 scripts/setup.py teams-install`.
-   It installs the npm package **msteams-mcp** into `~/.local/share/agentlord/msteams`, links `~/.local/bin/msteams`,
-   prints the version and whether Teams is already signed in. Do not search npm or install it by hand.
+1. Install the Teams CLI after asking (one question: **Install it now (Recommended)** / **Skip Teams for now**;
+   user-level, no sudo): `python3 scripts/setup.py teams-install`, in the background (npm takes a minute or two; go
+   on with step 2's preparation or Round 4 questions meanwhile, then come back here). It installs the npm package
+   **msteams-mcp** into `~/.local/share/agentlord/msteams`, links `~/.local/bin/msteams`, prints the version and
+   whether Teams is already signed in. Do not search npm or install it by hand.
+   **Google Chrome** (only needed for this sign-in): `python3 scripts/setup.py deps` shows the `Chrome (Teams sign-in)`
+   row. Found, or already signed in: nothing to do. Missing and not signed in: ask **Install Google Chrome now
+   (Recommended)** / **Skip Teams for now**. It is a system install (sudo, about 100 MB): show the command the row
+   prints, run it in the background after their OK, tell them it runs, and continue the interview; come back to the
+   sign-in when it is done. Never install `chromium` or `npx playwright install` instead: msteams does not use them.
    **Only if it says "not signed in"**: ask them to run `! msteams login` in this chat (a browser opens; they approve
    with Authenticator; the number also shows in the dashboard's "Waiting for you"). Already signed in (an earlier
    setup, or another install on this computer): skip the login.
@@ -259,31 +300,61 @@ They can undo it any time with the Enable button on the card (Settings > Connect
    `deploy/workspace/worker-agent.sh` when tasks run on this computer). Settings > Connections > Remote machine >
    Test connection reports the same.
 5. Which people / group chats should become tasks? (`python3 scripts/setup.py teams-chats` lists the chats,
-   multiSelect), alias and check interval: `python3 scripts/setup.py conn teams on --alias CLIENT --poll 60`. Only these
+   multiSelect), alias (**CLIENT (Recommended)**, or typed) and check interval (**60 s (Recommended)** / **120 s**):
+   `python3 scripts/setup.py conn teams on --alias CLIENT --poll 60`. Only these
    people reach a worker; in a group chat everyone else is ignored.
    **Add each person by looking them up, never by a typed short name**: `python3 scripts/setup.py teams-person "<name
    or email>" [--level read-only|changes|full]` resolves them in Teams (`msteams people` / `person`) and saves MRI +
    email + full display name in `config/local/workspaces.json`. When a name matches several people it lists them: ask
    which one and run it again with the email. (The dashboard's Teams card has the same "Look up + add" box; entries
    that still hold only a name are resolved once when the Teams bot starts, and that is logged.)
-6. **Their own notes chat** (the Teams chat with themselves, id `48:notes`): offer it as a way to give Claude their
-   OWN tasks from Teams. Set `"notes_chat": "48:notes"` under `connections.teams` in `config/connections.json`. Only
+6. **Their own notes chat** (the Teams chat with themselves, id `48:notes`): ask **Use my Teams notes chat for my own
+   tasks (Recommended)** / **No**. It is a way to give Claude their OWN tasks from Teams. Set `"notes_chat": "48:notes"` under `connections.teams` in `config/connections.json`. Only
    their own messages that start with `cc ` become tasks (session `<prefix>notes`, owner safety profile); the answer is
    posted back into that chat. Other notes they write there are left alone. Works with no teammates listed.
 
-### Round 3c: Telegram
+### Round 3c: Telegram (optional, default No)
 
-Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into** `config/env.secret` as
-`TELEGRAM_BOT_TOKEN=` themselves (or give a file path you copy it from). Run
-`python3 scripts/setup.py telegram-pair` (stores a pair code) and tell them to send that code to their bot once;
-`python3 scripts/setup.py secrets` then shows `TELEGRAM_CHAT_ID set`. You never read `config/env.secret` itself
-(this folder's settings block it); `setup.py secrets` lists its key names only.
+Telegram is your own remote control (talk to your sessions from the phone) and where workers ask you questions. Run
+this round only if they picked Telegram in Round 2; otherwise `python3 core/needed.py off telegram` and skip it.
+Interview it step by step, one AskUserQuestion per step, exactly like the Google Chat and Teams rounds. You never read
+`config/env.secret` itself (this folder's settings block it); `python3 scripts/setup.py secrets` lists its key names
+only, and is how you check every step.
+
+1. They chose Telegram in Round 2 (never pre-select or recommend it there: the default is No). Confirm, then the
+   first question: **Do you already have a Telegram bot for AgentLord?** **No, create one with BotFather
+   (Recommended)** / **Yes, I have its token** / **Skip Telegram after all** (skip: `python3 core/needed.py off
+   telegram`, mark the item Not needed in your checklist, go to Round 4).
+2. **Create the bot with @BotFather** (skip if they have one). One screen per question, each answered with
+   **Done (Recommended)** / **I am stuck here** (stuck: help with that screen, then ask again):
+   1. In Telegram, search **@BotFather** (blue check mark), open it, press **Start**.
+   2. Send `/newbot`. BotFather asks for a display name: suggest "<their name>'s AgentLord".
+   3. BotFather asks for a username: it must end in `bot` and be unique (e.g. `<name>_agentlord_bot`). "Sorry, this
+      username is already taken" = try another; ask again until BotFather says "Done! Congratulations".
+   4. BotFather's answer contains the **token** (two parts joined by a colon: digits, then a long random string).
+      Tell them it is a password for the bot: do NOT
+      paste it into this chat.
+3. **Pair code first** (it also creates `config/env.secret` with mode 600 if it is missing): `python3 scripts/setup.py
+   telegram-pair` stores a one-time pair code and prints it; tell them the code (they send it to the bot in step 5). Switch the connector on: `python3 scripts/setup.py conn telegram on`.
+4. **Store the token** (single select): **I will paste it into config/env.secret myself (Recommended)** / **It is in a
+   file: I give you the path**. Pasting: they open `config/env.secret` in an editor and add one line
+   `TELEGRAM_BOT_TOKEN=<token>` (the file stays mode 600). A file path: read only that file and add the token to
+   `config/env.secret` without printing it. Verify: `python3 scripts/setup.py secrets` shows `TELEGRAM_BOT_TOKEN set`;
+   if not, ask again (never ask for the token in the chat). The pairing itself happens once the Telegram bot runs
+   (Round 6): keep this checklist item open until then.
+5. **In Round 6, after starting**: ask them to open their new bot in Telegram, press Start and send the pair code
+   (**Sent it (Recommended)** / **The bot does not answer**). Then `python3 scripts/setup.py secrets` must show
+   `TELEGRAM_CHAT_ID set`. Send one test message with `python3 scripts/tgsend.py "AgentLord is connected"` and ask
+   **Did the test message arrive?** (**Yes (Recommended)** / **No**). No answer from the bot: read `run/telegram.out`
+   (or `journalctl --user -u bot-telegram`), fix, try again. Only then tick Telegram.
 
 ### Round 4: workspaces, rules and safety
 
-1. One workspace per connector by default (work = Google Chat, client = Teams). Ask if they want different names.
-2. For each workspace: 3-6 rules in plain words (e.g. "ask me before any production change", "never delete data",
-   "reply in the asker's thread"). Write `config/workspaces.json` + `config/rules/<ws>.md`. Where its workers start
+1. One workspace per connector by default (work = Google Chat, client = Teams). Ask **Keep the default names
+   (Recommended)** / **Rename them**.
+2. For each workspace: 3-6 rules in plain words. Ask with AskUserQuestion (multiSelect) offering the common ones first
+   ("ask me before any production change", "never delete data", "reply in the asker's thread", "read-only unless I
+   say so"); the typed answer adds their own. Write `config/workspaces.json` + `config/rules/<ws>.md`. Where its workers start
    comes from the "Your projects" round (`config/workdirs.json`); now that the people and spaces are known, add the
    routes from Round 1b step 5 (`setup.py workdir add ... --person <key>` / `--space <id>` / `--group client`). The
    workspace `cwd` is only the fallback when no workdir matches (a new empty folder:
@@ -306,7 +377,7 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    other settings kept), so a worker never stops (or exits) on that screen. It never changes the teammate / group
    profiles below: those never default to bypass. Any
    chat stopped on a permission card also offers "Allow everything for this chat" for that one chat.
-5. **Worker safety** (explain the trade-off):
+5. **Worker safety** (explain the trade-off; one AskUserQuestion per bullet, the safest option first and Recommended):
    - Permission mode for teammates' tasks: ask every time (safest, the default), accept edits, or skip permissions (fastest,
      risky).
    - Sandbox teammates' workers (bubblewrap, Linux only): which folders they may write, read, and which are hidden.
@@ -314,7 +385,8 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
      `DROP TABLE`, deleting cloud resources).
    - Save the choice with `python3 scripts/setup.py safety --teammate default --limits suggested` (modes: default,
      acceptEdits, plan, bypass; `--owner` for their own tasks). Extra limits or folders: Settings > Safety.
-6. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level
+6. **The people round** (who may ask, and how much): for every person added in Round 3, ask their level (one single
+   select per person, **changes (Recommended)** first)
    (`read-only` = look things up and answer, `changes` = non-prod changes (default), `full` = may also ask for
    production work) and optional extra rules in plain words (e.g. "only the demo-api repo"). Write them as `level`
    and `rules` on that person's entry (`config/people.json` people / `config/workspaces.json` workspaces.<id>.people).
@@ -325,13 +397,14 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
 - **Push notifications** to the browser/phone app (generate VAPID keys with `python3 core/webpush.py genkeys` into
   `config/env.secret`; `pip install --user cryptography` if missing).
 - **Run as services** (systemd --user units from `deploy/laptop/systemd/`, paths adjusted to this folder; ask first).
-  Install ONLY the units of the core path they chose: `bot-dashboard` + `bot-tmux`, `bot-chat-orders` + `bot-gchat`
-  for Google Chat, `bot-teams-requests` + `bot-teams` for Teams, `bot-telegram` if Telegram was chosen,
+  Install ONLY the units of the core path they chose: `bot-dashboard` + `bot-tmux` + `bot-chat-orders` ALWAYS (the
+  task runner: it starts every dashboard New task / Continue, also on a Teams-only or dashboard-only install),
+  `bot-gchat` for Google Chat, `bot-teams-requests` + `bot-teams` for Teams, `bot-telegram` if Telegram was chosen,
   `bot-scheduler`, and `bot-host` only with two computers (the phone module). Nothing else: Alarm Triage, Push, Login
   Sync, Order sync and Host Lease are optional and show as grey "Optional · off" until they are set up. Alarm
   Triage ships no script yet: its card says "Claude writes it for you", and Set up with Claude writes it.
-  No systemd (macOS, WSL without systemd, a container): `scripts/agentlord.sh start` runs the dashboard and the bots of
-  the connectors that are on (`stop`, `status`, `restart`; logs in `run/<name>.out`).
+  No systemd (macOS, WSL without systemd, a container): `scripts/agentlord.sh start` runs the dashboard, the task
+  runner and the bots of the connectors that are on (`stop`, `status`, `restart`; logs in `run/<name>.out`).
 - **Install the dashboard as an app** (explain: open http://localhost:8899 in Chrome/Edge, install icon).
 - **Daily summary schedule** (example schedule).
 - **Phone as backup host**: only if they said Yes in Round 1 (question 4); point them to the phone guide (it is set
@@ -347,15 +420,19 @@ Tell them to create a bot with @BotFather (`/newbot`) and paste the token **into
    Claude to boot.
 2. Check `/api/status` and Settings > Connections: every chosen connector shows Connected; Remote machine "Test
    connection" passes.
-3. Send one test ask through each connector and show the worker appearing under Chats: from a teammate ("hello"),
+3. **Prove the task runner**: start one New task from the dashboard ("what is 2+2?") and show it reaching "Claude
+   starting" within seconds (Settings > Bots: Task Runner (chat-orders) running). Telegram chosen: finish its pairing
+   now (Round 3c step 5).
+4. Send one test ask through each connector and show the worker appearing under Chats: from a teammate ("hello"),
    or from themselves with `cc what is 2+2?` in the Google Chat notes space / the Teams notes chat (the answer comes
    back in the same place).
-4. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits; it
+5. Run `python3 core/claude_login.py` (every folder "logged in"), `python3 scripts/privacy_scan.py` (0 hits; it
    only looks at files git would commit, so their own gitignored config never counts) and `git status` (no tracked
    file changed).
-5. Summary table: connector, alias, where tasks run (`python3 scripts/setup.py workdir show`: folder and Claude config
+6. Check your interview checklist: every round ticked (or marked Not needed with their OK). Summary table: connector,
+   alias, where tasks run (`python3 scripts/setup.py workdir show`: folder and Claude config
    folder per person / group), safety mode, what is not set up and where to add it later.
-6. Tell them in one line: "More bots can be set up later from Settings > Bots with **Set up with Claude**" (Alarm
+7. Tell them in one line: "More bots can be set up later from Settings > Bots with **Set up with Claude**" (Alarm
    Triage, Push notifications, and the two-computer bots). Each opens a chat where Claude explains the bot, asks what
    it needs, installs it and ends with `python3 core/needed.py optional-on <id>`.
 

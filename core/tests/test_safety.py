@@ -324,7 +324,10 @@ class WorkerScripts(Base):
             self.assertEqual(sess["profile"], "teammate")
             script = open(os.path.join(self.tmp, "run-ORDER-0001.sh")).read()
             self.assertIn("export AGENT_PROFILE=teammate AGENT_SESSION=ORDER-0001\n", script)
-            self.assertIn("claude --permission-mode default --session-id %s\n" % sess["session_id"], script)
+            # 2026-12-11: this test ran for the first time once chat_orders imported without people.json (it was
+            # skipped before); the launch line also lets the worker read its own task files (safety.own_task_allow)
+            self.assertIn("claude --permission-mode default --session-id %s --allowedTools " % sess["session_id"], script)
+            self.assertIn("orders/ORDER-0001-*.md)", script)
             co.start_worker("ORDER-0002", "1", profile="owner")
             sess = json.load(open(os.path.join(self.tmp, "orders", "ORDER-0002-session.json")))
             self.assertEqual(sess["profile"], "owner")
