@@ -15,6 +15,8 @@ ARGS = [a for a in sys.argv[1:] if a != "--all"]
 ALL = "--all" in sys.argv[1:]
 ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), ".."))
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
+# third-party files bundled verbatim (byte-identical to their published package; see NOTICE): not our text
+VENDOR_DIR = os.path.join("dashboard", "static", "vendor")
 SELF = os.path.abspath(__file__)
 
 # Personal words to block are NOT in this file (a public list would reveal them). They are read from
@@ -55,6 +57,8 @@ def files():
     keep = None if ALL else git_files()
     for d, dirs, fs in os.walk(ROOT):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        if os.path.relpath(d, ROOT) == VENDOR_DIR:
+            continue
         for f in fs:
             p = os.path.join(d, f)
             if keep is None or p in keep:

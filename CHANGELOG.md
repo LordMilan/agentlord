@@ -10,6 +10,10 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Chat shows flow diagrams: a worker reply with a fenced ```` ```mermaid ```` block is drawn as a diagram (flowchart,
+  sequence, etc.) with **Copy source** and **Full size** buttons. mermaid.js 11.4.1 (MIT, byte-identical to the npm
+  package) is bundled in `dashboard/static/vendor/` and loads only when a diagram appears; strict security level, the
+  theme follows light/dark. No update steps.
 - Docs: the promo is now a 39 s launch trailer (fast beat-synced cuts, punch-ins on the real UI, new voiceover);
   the README teaser and the posters come from the new cut.
 - Fix (Microsoft Teams ONLY install, reported by a tester): a dashboard **New task** sat on "Starting worker" and

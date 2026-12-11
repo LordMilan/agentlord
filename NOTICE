@@ -2,3 +2,8 @@ AgentLord
 Copyright 2026 LordMilan (https://github.com/LordMilan)
 
 Developed by @LordMilan.
+
+Third-party software bundled in this repository:
+
+- mermaid 11.4.1 (dashboard/static/vendor/mermaid-11.4.1.min.js), https://github.com/mermaid-js/mermaid
+  Copyright (c) 2014 - 2022 Knut Sveidqvist. Licensed under the MIT License.

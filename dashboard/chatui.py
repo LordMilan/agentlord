@@ -500,6 +500,8 @@ function md(text){
   const flush=()=>{if(para.length){h+='<p>'+para.map(mdInline).join('<br>')+'</p>';para=[];}};
   while(i<L.length){
     const l=L[i];
+    if(/^\s*```\s*mermaid\s*$/i.test(l)){flush();const b=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;
+      h+=mmdBlock(b.join('\n'));continue;}  /* mermaid blocks render as flow diagrams */
     if(/^\s*```/.test(l)){flush();const b=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;
       h+='<div class="md-cb"><button type="button" class="md-copy" data-copy="pre" title="Copy">Copy</button><pre>'+b.join('\n')+'</pre></div>';continue;}
     if(/^\s*\|.*\|\s*$/.test(l)){flush();const b=[];while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i]))b.push(L[i++].trim());
@@ -521,6 +523,44 @@ function md(text){
   }
   flush(); return h;
 }
+/* ```mermaid blocks render as diagrams.
+   Source arrives HTML-escaped (md escapes first). Rendered SVGs are cached by source, so the chat's re-renders
+   reuse them without flicker; mermaid.js (vendored, /vendor/mermaid.min.js) loads only when a diagram appears. */
+const MMD_SVG=new Map(); let MMD_LOAD=null, MMD_N=0;
+function mmdUnesc(x){return x.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');}
+function mmdBlock(escSrc){
+  const src=mmdUnesc(escSrc), svg=MMD_SVG.get(src);
+  const bar='<div class="md-tb-bar"><button type="button" class="md-copy" data-copy="pre" title="Copy the diagram source">Copy source</button>'+
+    '<button type="button" class="md-copy-x mmd-full" title="Open full size">Full size</button></div><pre class="mmd-src" hidden>'+escSrc+'</pre>';
+  if(svg)return '<div class="md-mmd done">'+bar+'<div class="mmd-svg">'+svg+'</div></div>';
+  setTimeout(mmdScan,0);
+  return '<div class="md-mmd" data-mmd="1">'+bar+'<div class="mmd-svg"><div class="small">Drawing diagram…</div></div></div>';
+}
+function mmdLoad(){
+  if(MMD_LOAD)return MMD_LOAD;
+  MMD_LOAD=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='/vendor/mermaid.min.js';sc.onload=()=>{
+    const bg=getComputedStyle(document.body).backgroundColor.match(/\d+/g)||[255,255,255];
+    const dark=(+bg[0]*0.3+ +bg[1]*0.59+ +bg[2]*0.11)<128;
+    window.mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:dark?'dark':'default',flowchart:{htmlLabels:true,curve:'basis'}});ok(window.mermaid);};
+    sc.onerror=no;document.head.appendChild(sc);});
+  return MMD_LOAD;
+}
+async function mmdScan(){
+  const els=[...document.querySelectorAll('.md-mmd[data-mmd]')]; if(!els.length)return;
+  let m; try{m=await mmdLoad();}catch(e){els.forEach(el=>{el.querySelector('.mmd-svg').innerHTML='<div class="small">Diagram library did not load.</div>';el.querySelector('.mmd-src').hidden=false;});return;}
+  for(const el of els){
+    if(!el.isConnected||!el.dataset.mmd)continue; el.removeAttribute('data-mmd');
+    const src=el.querySelector('.mmd-src').textContent;
+    try{let svg=MMD_SVG.get(src); if(!svg){svg=(await m.render('mmd'+(++MMD_N),src)).svg; MMD_SVG.set(src,svg);}
+      el.querySelector('.mmd-svg').innerHTML=svg; el.classList.add('done');}
+    catch(e){el.querySelector('.mmd-svg').innerHTML='<div class="small">Could not draw this diagram: '+esc(String(e&&e.message||e).slice(0,200))+'</div>';el.querySelector('.mmd-src').hidden=false;}
+  }
+}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('.mmd-full'); if(!b)return;
+  const svg=b.closest('.md-mmd').querySelector('.mmd-svg svg'); if(!svg)return;
+  const w=window.open('','_blank'); if(w){w.document.write('<!doctype html><title>Diagram</title><body style="margin:0;background:#fff">'+svg.outerHTML.replace(/max-width:[^;"]*;?/,'')+'</body>');w.document.close();}});
+(function(){const st=document.createElement('style');st.textContent='.md-mmd{margin:8px 0;border:1px solid var(--line,#333);border-radius:10px;padding:6px;overflow:auto;background:var(--card,transparent)}'+
+  '.md-mmd .mmd-svg{overflow:auto}.md-copy-x{font:600 11px/1 inherit;padding:4px 8px;border-radius:6px;border:1px solid var(--line,#2a3340);background:var(--bg2,rgba(127,127,127,.12));color:inherit;cursor:pointer;opacity:.85;margin-left:4px}.md-mmd .mmd-svg svg{max-width:100%;height:auto;display:block;margin:0 auto}';document.head.appendChild(st);})();
 /* copy buttons inside rendered markdown (tables, code blocks) */
 function mdCopyText(t){
   if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(t);
@@ -530,7 +570,7 @@ function mdCopyText(t){
 document.addEventListener('click',async ev=>{
   const b=ev.target.closest&&ev.target.closest('.md-copy'); if(!b)return; ev.preventDefault(); ev.stopPropagation();
   let t='';
-  if(b.dataset.copy==='pre')t=b.parentNode.querySelector('pre').innerText;
+  if(b.dataset.copy==='pre'){const pr=(b.closest('.md-cb,.md-mmd')||b.parentNode).querySelector('pre');t=pr.hidden?pr.textContent:pr.innerText;}
   else{const rows=[...b.closest('.md-tbl').querySelectorAll('tr')].map(tr=>[...tr.children].map(c=>c.innerText.trim()));
     if(b.dataset.copy==='tsv')t=rows.map(r=>r.join('\t')).join('\n');
     else{const w=[];rows.forEach(r=>r.forEach((c,j)=>w[j]=Math.max(w[j]||0,c.length)));

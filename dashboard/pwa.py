@@ -245,4 +245,7 @@ def static(path):
         return "image/svg+xml", ICON_SVG, "max-age=86400"
     if path in _FILES:
         return "image/png", _read(_FILES[path]), "max-age=86400"
+    if path == "/vendor/mermaid.min.js":  # flow diagrams in chat (```mermaid blocks); npm mermaid 11.4.1 (MIT), sha512 checked
+        with open(os.path.join(STATIC, "vendor", "mermaid-11.4.1.min.js"), "rb") as f:
+            return "application/javascript; charset=utf-8", f.read(), "max-age=604800"
     return None
