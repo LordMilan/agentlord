@@ -205,6 +205,74 @@ def live_sessions():
     return out.splitlines() if rc == 0 else []
 
 
+CLAUDE_COMMS = ("claude", "node", "bwrap")
+
+
+def proc_table():
+    """{pid: (ppid, comm, args)} of every process (ps works on Linux and macOS)."""
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm=,args="], capture_output=True, text=True,
+                             timeout=10).stdout
+    except Exception:
+        return {}
+    t = {}
+    for l in out.splitlines():
+        p = l.split(None, 3)
+        if len(p) >= 3 and p[0].isdigit() and p[1].isdigit():
+            t[int(p[0])] = (int(p[1]), os.path.basename(p[2]), p[3] if len(p) > 3 else "")
+    return t
+
+
+def claude_running(name, grace=15, procs=None):
+    """2026-12-11: is Claude really running in tmux session <name>? True / False / None (no such session, or the
+    process list cannot be read). After Claude exits, the run-*.sh scripts leave a plain shell in the pane, and text
+    typed there runs as a shell COMMAND (fresh install: a Google Chat "cc ..." landed in bash). The pane's command or a
+    process below the pane's shell must be Claude (claude / node / bwrap). A session younger than `grace` seconds
+    counts as running (its script has not started Claude yet). Same rule as the dashboard's activity.claude_alive."""
+    rc, out = tmux("list-panes", "-t", "=" + name + ":", "-F", "#{pane_pid}|#{pane_current_command}|#{session_created}")
+    if rc or not out.strip():
+        return None
+    t = None
+    for line in out.strip().splitlines():
+        pid, cmd, created = (line.split("|") + ["", "", ""])[:3]
+        if os.path.basename(cmd) in CLAUDE_COMMS:
+            return True
+        if created.isdigit() and time.time() - int(created) < grace:
+            return True
+        t = t if t is not None else (procs if procs is not None else proc_table())
+        if not t:
+            return None
+        kids, todo, seen = {}, [int(pid)] if pid.isdigit() else [], set()
+        for p, (pp, _, _) in t.items():
+            kids.setdefault(pp, []).append(p)
+        while todo:
+            x = todo.pop()
+            if x in seen:
+                continue
+            seen.add(x)
+            _, comm, args = t.get(x, (0, "", ""))
+            if comm in CLAUDE_COMMS or re.search(r"(^|/)claude(\s|$)", args):
+                return True
+            todo += kids.get(x, [])
+    return False
+
+
+def alias_for(name):
+    """tmux session name -> its SESSIONS alias (MAIN -> the default alias), or None."""
+    return next((a for a, v in SESSIONS.items() if v[0] == name), None)
+
+
+def drop_if_dead(name):
+    """End tmux session <name> when only a shell is left in it (Claude exited), so the caller starts it again
+    (resuming its conversation) instead of typing into the shell. True when it was ended."""
+    if name and name in live_sessions() and claude_running(name) is False:
+        tmux("kill-session", "-t", "=" + name)
+        print(time.strftime("%H:%M:%S"), name, "had only a shell left (Claude exited): ended it to start again",
+              flush=True)
+        return True
+    return False
+
+
 def owner_cwd(cwd):
     """Where an owner session starts. Claude never remembers "trust this folder" for the home folder itself ("Yes
     lasts for this session only"), so a bot-started session in ~ hangs on that dialog with nobody at the keyboard.
@@ -339,9 +407,12 @@ def wait_ready(name, timeout=120):
     while time.time() < end:
         _, out = capture("-p", "-t", name)
         # Claude's input box is the "❯" prompt line; it shows at any width, unlike the status line
-        # ...but a first-run dialog (folder trust etc.) also uses "❯" for its options
-        if "Enter to confirm" not in out and any(l.lstrip().startswith("❯") for l in out.splitlines()):
-            return True
+        # ...but a first-run dialog (folder trust etc.) also uses "❯" for its options ("enter to confirm" is lower
+        # case in Claude Code 2.1.34x: the old case-sensitive check took the trust dialog for a ready prompt)
+        if "enter to confirm" not in out.lower() and any(l.lstrip().startswith("❯") for l in out.splitlines()):
+            return claude_running(name) is not False  # a "❯" left on screen above a bare shell is not a prompt
+        if claude_running(name) is False:
+            return False
         time.sleep(1)  # 2026-12-10: 1 s, the prompt is typed in sooner
     return False
 
@@ -349,7 +420,11 @@ def wait_ready(name, timeout=120):
 def submit(name, text):
     """Type text into Claude's input box and press Enter. In proot an Enter that lands right after
     the typed text is sometimes swallowed (the text then sits in the box unsent), so check the box
-    and press Enter again until it is empty."""
+    and press Enter again until it is empty. Never types into a pane where Claude is not running (only a shell left:
+    the text would run as a command); returns False then."""
+    if claude_running(name) is False:
+        print(time.strftime("%H:%M:%S"), "not typed into", name, "- Claude is not running there", flush=True)
+        return False
     tmux("send-keys", "-t", name, "-l", text)
     time.sleep(0.3)
     tmux("send-keys", "-t", name, "Enter")
@@ -746,8 +821,9 @@ def handle(cfg, state, text):
         active = state["active"]
         send(cfg, f"Routed to {active}. 'laptop ...' or /use laptop to go back to the laptop.")
 
+    dead = drop_if_dead(active)  # 2026-12-11: Claude exited there; start it again instead of typing into the shell
     if not active or active not in live_sessions():
-        err = start_session(state, DEFAULT_ALIAS)
+        err = start_session(state, alias_for(active) or DEFAULT_ALIAS) if dead else start_session(state, DEFAULT_ALIAS)
         if err:
             return send(cfg, err)
         active = state["active"]

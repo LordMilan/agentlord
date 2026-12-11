@@ -51,6 +51,8 @@ def alias_of(name):
 
 def ensure_session(state, thread):
     s = state["active"]
+    if bridge.drop_if_dead(s):  # 2026-12-11: Claude had exited (a shell was left); never type into the shell
+        say(f"Claude had stopped in {s}; starting it again.", thread)
     if s in bridge.live_sessions():
         return None
     alias = alias_of(s)
