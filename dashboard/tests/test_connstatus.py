@@ -35,8 +35,12 @@ try:
     c = G._presence(G.teams(root, sess))
     check(c["status"] == "connected" and c["state"] == "Signed in", "keeper off + session: connected (%s)" % c)
     check("another install" in c["how"], "says who keeps the login: %s" % c["how"])
+    check(c["details"][0].startswith("Another AgentLord") and not any("checks every 5 min" in d for d in c["details"]),
+          "details do not claim this install's keeper renews it: %s" % c["details"][0])
     off["teams-keeper"] = False
-    check("not checked yet" in G.teams(root, sess)["how"], "own keeper not run yet")
+    t = G.teams(root, sess)
+    check("not checked yet" in t["how"], "own keeper not run yet")
+    check("checks every 5 min" in t["details"][0], "own keeper: the usual line")
 
     json.dump({"state": "needs_login", "number": "42"}, open(os.path.join(root, "run", "teams-login.json"), "w"))
     c = G._presence(G.teams(root, sess))

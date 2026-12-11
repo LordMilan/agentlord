@@ -230,12 +230,15 @@ def teams(root=None, session=None):
         return {"id": "teams", "name": "Teams", "kind": "chat", "connected": False, "soon": True, "alias": conns.alias("teams"),
                 "how": "msteams CLI (laptop only)", "state": "Not set up on this computer"}
     out = st.get("state") == "needs_login"
+    # 2026-12-11: with this install's keeper marked Not needed, the login is renewed by the other install's keeper
+    kept = "Another AgentLord's Teams Login Keeper renews the login (this one's is Not needed: two would log each other " \
+        "out)" if needed.off("teams-keeper") else "Teams Login Keeper checks every 5 min and renews by itself"
     return {"id": "teams", "name": "Teams", "kind": "chat", "connected": not out,
             "alias": conns.alias("teams"), "executor": "remote" if _teams_where().startswith("on the remote") else "local",
             "how": st.get("_how") or "msteams CLI (Teams Login Keeper)",
             "state": ("Signed out: approve %s in Authenticator" % st["number"]) if out and st.get("number") else
                      "Signed out: sign-in page open" if out else "Signed in",
-            "details": ["Teams Login Keeper checks every 5 min and renews by itself",
+            "details": [kept,
                         "When Microsoft wants a real sign-in: %s with the Authenticator number" % ("Needs you" if needed.off("telegram") else "Telegram + Needs you"),
                         "Teammate asks: Teams Requests reads them every %d s and hands them to a Claude worker" % conns.poll_s("teams", 60),
                         "Tasks run: " + _teams_where(),
