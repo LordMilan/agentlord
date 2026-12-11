@@ -73,7 +73,7 @@ OPTIONAL = {
         "prompt": "Set up Push notifications (bot id push) for AgentLord. What it is for: the dashboard sends one Web "
                   "Push to my browsers / installed app when a worker waits for me (batched, quiet hours). What it "
                   "needs: python cryptography (`pip install --user cryptography`), VAPID keys generated with "
-                  "`python3 core/webpush.py gen` into config/env.secret (never print them), then I open the dashboard "
+                  "`python3 core/webpush.py genkeys` into config/env.secret (never print them), then I open the dashboard "
                   "app, Settings > Notifications > Allow and press Send test. " + _ASK},
     "bot-host": {
         "purpose": "Only with a second computer (the phone module): decides which one runs the bots.",
@@ -240,6 +240,51 @@ def quiet(name, conn_status=None, installed=True):
     if not installed:
         return "not_installed"
     return None
+
+
+def other_teams_keepers(root=None, ps_out=None, home_of=None):
+    """Teams Login Keepers of OTHER AgentLord installs on this computer that share this user's Teams session
+    (~/.teams-mcp-server, the same file, a symlink to it counts): [(pid, where)]. Two keepers refreshing one session
+    log each other out (rotating refresh tokens), so a second one must stay off (`needed.py off teams-keeper`).
+    Linux reads each process's folder and HOME from /proc; elsewhere every other keeper counts. 2026-12-11."""
+    import subprocess
+    root = os.path.realpath(root or os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    if ps_out is None:
+        try:
+            ps_out = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=10).stdout
+        except Exception:
+            return []
+    mine = os.path.realpath(os.path.expanduser("~/.teams-mcp-server"))
+
+    def _home(pid):
+        try:
+            with open("/proc/%d/environ" % pid, "rb") as f:
+                for e in f.read().split(b"\0"):
+                    if e.startswith(b"HOME="):
+                        return e[5:].decode("utf-8", "replace")
+        except Exception:
+            return None
+    home_of = home_of or _home
+    out = []
+    for line in ps_out.splitlines():
+        pid, _, args = line.strip().partition(" ")
+        if "teams_keeper.py" not in args or not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        pid = int(pid)
+        script = next((a for a in args.split() if a.endswith("teams_keeper.py")), "")
+        try:
+            where = os.path.realpath(os.readlink("/proc/%d/cwd" % pid))
+        except Exception:
+            where = ""
+        full = os.path.realpath(os.path.join(where, script)) if where and not os.path.isabs(script) else \
+            os.path.realpath(script) if script else ""
+        if full.startswith(root + os.sep):
+            continue  # this install's own keeper
+        h = home_of(pid)
+        if h and os.path.realpath(os.path.join(h, ".teams-mcp-server")) != mine:
+            continue  # another user / sandbox with its own session
+        out.append((pid, os.path.dirname(os.path.dirname(full)) if full else where or "?"))
+    return out
 
 
 def summary():

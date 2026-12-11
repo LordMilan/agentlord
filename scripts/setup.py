@@ -109,6 +109,24 @@ def _run(argv, timeout=20):
 
 
 # ------------------------------------------------------------------------------------------------ check
+def _own_dashboard():
+    """pid of THIS folder's dashboard when scripts/agentlord.sh runs it (run/pids/dashboard.pid alive, the dashboard
+    script, and on Linux its working folder is this one), else None. 2026-12-11: `check` after an install marked the
+    port of its own running dashboard as MISS and exited 1."""
+    try:
+        pid = int(open(os.path.join(ROOT, "run", "pids", "dashboard.pid")).read().strip())
+        args = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True,
+                              timeout=5).stdout
+        if "laptop_server.py" not in args:
+            return None
+        cwd = "/proc/%d/cwd" % pid
+        if os.path.exists(cwd) and os.path.realpath(cwd) != os.path.realpath(ROOT):
+            return None
+        return pid
+    except Exception:
+        return None
+
+
 def cmd_check(a):
     rows = []
 
@@ -136,6 +154,10 @@ def cmd_check(a):
         signed = _teams_signed_in()
         row("Teams sign-in", signed, "signed in (no msteams login needed)" if signed else
             "not signed in (msteams login)", False)
+        other = _other_keeper()
+        if other:
+            row("Teams Login Keeper", False, "another install keeps this login alive (pid %s in %s): run "
+                "python3 core/needed.py off teams-keeper" % other)
     else:
         row("msteams install", False, "python3 scripts/setup.py teams-install (npm package %s, no sudo)" % MSTEAMS_PKG,
             False)
@@ -143,7 +165,9 @@ def cmd_check(a):
     s = socket.socket()
     busy = s.connect_ex(("127.0.0.1", port)) == 0
     s.close()
-    row("dashboard port %d" % port, not busy, "in use (set DASH_PORT to another port)" if busy else "free")
+    own = _own_dashboard() if busy else None
+    row("dashboard port %d" % port, not busy or bool(own), ("in use by this AgentLord's dashboard (pid %s)" % own)
+        if own else "in use (set DASH_PORT to another port)" if busy else "free")
     import claude_login
     for d in config.claude_dirs():
         ok, how = claude_login.check(d, fresh=True)
@@ -498,7 +522,25 @@ def cmd_teams_install(a):
     signed = _teams_signed_in()
     print("Teams sign-in:", "signed in (no msteams login needed)" if signed else
           "not signed in: ask the person to run `! msteams login` in this chat and approve it")
+    other = _other_keeper()
+    if other:
+        print("Another AgentLord install keeps this Teams login alive (Teams Login Keeper pid %s in %s). Use the same "
+              "login and switch this install's keeper off now, before anything starts: "
+              "`python3 core/needed.py off teams-keeper`" % other)
     return 0
+
+
+def _other_keeper():
+    """(pid, folder) of another install's Teams Login Keeper on this session while ours is still needed, else None."""
+    sys.path.insert(0, os.path.join(ROOT, "core"))
+    try:
+        import needed
+        if needed.off("teams-keeper"):
+            return None
+        o = needed.other_teams_keepers(ROOT)
+        return o[0] if o else None
+    except Exception:
+        return None
 
 
 def _teams_signed_in():
@@ -652,9 +694,12 @@ def _remember_dir(d):
         return
     o = _user("owner")
     ds = [os.path.expanduser(x) for x in o.get("claude_config_dirs") or []]
-    if os.path.expanduser(d) not in ds:
-        o["claude_config_dirs"] = (ds or [os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")]) + \
-            [os.path.expanduser(d)]
+    ds = ds or [os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")]
+    # 2026-12-11: compare real paths; the route's folder is often the default itself (was written twice)
+    if os.path.realpath(os.path.expanduser(d)) not in [os.path.realpath(x) for x in ds]:
+        ds = ds + [os.path.expanduser(d)]
+    if ds != o.get("claude_config_dirs"):
+        o["claude_config_dirs"] = ds
         _write("owner", o)
 
 

@@ -102,6 +102,19 @@ try:
     check(not P.active_subs(subs) and json.load(open(subs))[P.sub_key(sub["endpoint"])].get("removed"),
           "410 -> subscription dropped (tombstone for the sync)")
     check(P.dur(59) == "59s" and P.dur(3700) == "1h01", "durations")
+    # 2026-12-11: `webpush.py gen` (the install guide's old wording) works like genkeys; keys never printed twice
+    store = {}
+    oget, oset = W.config.get, W.config.set_secret
+    W.config.get, W.config.set_secret = store.get, store.__setitem__
+    try:
+        import io, contextlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            check(W.main(["gen"]) == 0 and store.get("VAPID_PRIVATE_KEY") and store.get("VAPID_PUBLIC_KEY"), "gen alias")
+            first = store["VAPID_PRIVATE_KEY"]
+            check(W.main(["genkeys"]) == 0 and store["VAPID_PRIVATE_KEY"] == first, "existing keys kept")
+            check(W.main(["nope"]) == 2, "unknown command -> usage")
+    finally:
+        W.config.get, W.config.set_secret = oget, oset
     print("test_push: %d checks OK" % ok)
 finally:
     shutil.rmtree(T)

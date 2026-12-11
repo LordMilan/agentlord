@@ -14,6 +14,18 @@ class T(unittest.TestCase):
     def tearDown(self):
         config.CONFIG, config.LOCAL = self.old
 
+    def test_other_teams_keepers(self):
+        """2026-12-11: a second install's keeper on the same Teams session is found; our own and foreign-HOME ones not."""
+        root = "/opt/al-a"
+        ps = ("101 /usr/bin/python3 /opt/al-a/bots/teams_keeper.py\n"     # this install
+              "102 /usr/bin/python3 /srv/al-b/bots/teams_keeper.py\n"     # another install, same HOME
+              "103 python3 /srv/al-c/bots/teams_keeper.py\n"              # other HOME with its own session
+              "104 /usr/bin/python3 /srv/x/teams_dashboard.py\n")
+        homes = {101: os.path.expanduser("~"), 102: os.path.expanduser("~"), 103: tempfile.mkdtemp()}
+        got = needed.other_teams_keepers(root, ps_out=ps, home_of=homes.get)
+        self.assertEqual(got, [(102, "/srv/al-b")])
+        self.assertEqual(needed.other_teams_keepers(root, ps_out="", home_of=homes.get), [])
+
     def test_aliases(self):
         for n in ("bot-telegram", "telegram-bridge", "telegram", "bot-telegram.service", "bridge.log"):
             self.assertEqual(needed.canon(n), "telegram", n)

@@ -10,6 +10,16 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Fix (fresh install, 2026-12-11 end-to-end test): with `CLAUDE_CONFIG_DIR=~/.claude` exported, workers stopped on
+  "Do you trust the files in this folder?" because the trust mark went into `~/.claude.json` while Claude reads
+  `~/.claude/.claude.json`; the mark now goes into the file Claude really reads (and the other one when it exists).
+- Fix: `setup.py check` no longer reports the port of this install's own running dashboard as missing (exit 1).
+- Fix: the same Claude config folder is no longer listed twice in `config/owner.json` (and an existing duplicate
+  counts once).
+- A second Teams Login Keeper never runs on one Teams session: the keeper stays idle when another install's keeper
+  shares the session, and `setup.py teams-install` / `check` tell the installer to mark this one Not needed.
+- `python3 core/webpush.py gen` works (the install guide's wording; same as `genkeys`).
+
 - Fix: opening Settings > Connections / Knowledge / About (or any Settings tab) from a link no longer breaks the page.
 - Owner bypass: Claude's one-time "Bypass Permissions mode" warning is accepted up front in that config's
   settings.json (owner profile only; worker start, resume, remote agents, Settings > Safety, setup), so a worker

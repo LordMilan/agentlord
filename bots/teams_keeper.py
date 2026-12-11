@@ -58,9 +58,22 @@ def not_needed():
     log each other out)."""
     try:
         import needed
-        return needed.off("teams-keeper")
+        if needed.off("teams-keeper"):
+            return True
+        other = needed.other_teams_keepers(ROOT)  # 2026-12-11: never a second keeper on one session
+        if other:
+            global _TOLD_OTHER
+            if not _TOLD_OTHER:
+                _TOLD_OTHER = True
+                print("another install's Teams Login Keeper keeps this session alive (pid %s, %s): staying idle; "
+                      "mark this one off with `python3 core/needed.py off teams-keeper`" % other[0], flush=True)
+            return True
+        return False
     except Exception:
         return False
+
+
+_TOLD_OTHER = False
 
 
 WARN_S = 3 * 3600

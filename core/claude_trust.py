@@ -13,12 +13,38 @@ import sys
 import tempfile
 
 
+def _is_home_default(d):
+    return os.path.abspath(os.path.expanduser(d)) == os.path.abspath(os.path.expanduser("~/.claude"))
+
+
 def config_file(config_dir=None):
-    d = config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or ""
-    d = os.path.expanduser(d) if d else ""
-    if d and os.path.abspath(d) != os.path.abspath(os.path.expanduser("~/.claude")):
+    """The .claude.json Claude Code reads for this config dir. Claude uses <CLAUDE_CONFIG_DIR>/.claude.json whenever
+    the variable is set (also when it points at ~/.claude) and ~/.claude.json only when it is not set. A launcher
+    exports the variable unless the dir is ~/.claude and this process has no CLAUDE_CONFIG_DIR
+    (claude_login.env_line), so the file follows the same rule. 2026-12-11: before, ~/.claude always meant
+    ~/.claude.json, and with CLAUDE_CONFIG_DIR=~/.claude exported the worker read ~/.claude/.claude.json, never saw
+    the trust mark and stopped on "Do you trust the files in this folder?"."""
+    env = os.environ.get("CLAUDE_CONFIG_DIR") or ""
+    d = os.path.expanduser(config_dir or env or "")
+    if d and not _is_home_default(d):
         return os.path.join(d, ".claude.json")
+    if env and _is_home_default(env):
+        return os.path.join(os.path.expanduser("~/.claude"), ".claude.json")
     return os.path.expanduser("~/.claude.json")
+
+
+def config_files(config_dir=None):
+    """Every .claude.json a worker with this config dir may read: config_file(), plus for ~/.claude the other one of
+    ~/.claude.json and ~/.claude/.claude.json when it exists (a bot started with or without CLAUDE_CONFIG_DIR, e.g.
+    from a shell vs. a systemd unit, reads a different one)."""
+    first = config_file(config_dir)
+    out = [first]
+    d = config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"
+    if _is_home_default(d):
+        for f in (os.path.expanduser("~/.claude.json"), os.path.join(os.path.expanduser("~/.claude"), ".claude.json")):
+            if f not in out and os.path.exists(f):
+                out.append(f)
+    return out
 
 
 def is_trusted(cwd, config_dir=None):
@@ -31,9 +57,14 @@ def is_trusted(cwd, config_dir=None):
 
 
 def ensure_trusted(cwd, config_dir=None):
-    """Mark cwd trusted. Returns (ok, message)."""
+    """Mark cwd trusted in every .claude.json the worker may read (config_files). Returns (ok, message) of the file
+    Claude reads first (config_file)."""
     cwd = os.path.abspath(os.path.expanduser(cwd))
-    path = config_file(config_dir)
+    res = [_mark(path, cwd) for path in config_files(config_dir)]
+    return res[0]
+
+
+def _mark(path, cwd):
     for _ in range(2):
         try:
             st = os.stat(path) if os.path.exists(path) else None
