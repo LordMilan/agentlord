@@ -10,6 +10,18 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Install interview (from a fresh-install test): Claude no longer adds its own "Use another name" next to the
+  picker's "Type something else" (the guide forbids it, and the dashboard picker hides such a duplicate option).
+- `setup.py projects` also finds plain project folders (git or not: `CLAUDE.md`, `package.json`, `pyproject.toml`,
+  ...) and Claude project folders whose transcripts carry no cwd line.
+- `setup.py gchat-spaces`: two spaces with the same name show the id tail, created date and member count; the notes
+  space already in the config is marked and listed first, and `gchat-notes --create` reuses that one first.
+- The interview asks once whether there is a phone as a second computer (default No: marked Not needed at once),
+  and reuses another install's running Teams Login Keeper instead of ever offering a second one.
+- `setup.py check` on a fresh install says "Next step: ..." for the Claude login / token still to do (rows `next`),
+  not a red failure.
+- Alarm Triage, which ships no script yet, is labelled "Claude writes it for you" on its card.
+
 - The Teams card no longer says this install's keeper renews the login when that keeper is marked Not needed (another
   AgentLord's keeper does).
 - Fix: a message from Google Chat / Telegram is never typed into a pane where Claude has exited (only the shell the

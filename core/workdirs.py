@@ -138,14 +138,45 @@ def _tx_cwd(f):
     return None
 
 
+def decode(name, root="/", limit=2000):
+    """The existing folder whose encode() is `name` (a <config>/projects/<name> folder), found by walking the real
+    file system one path part at a time ('-' may stand for '/', '-', '.', '_' or a space), else None. 2026-12-11: a
+    project folder whose transcripts carry no cwd in their first lines (or has only memory files) was not offered."""
+    if not name.startswith("-"):
+        return None
+    budget = [limit]
+
+    def walk(d, rest):
+        if not rest:
+            return d
+        budget[0] -= 1
+        if budget[0] < 0:
+            return None
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return None
+        for n in sorted(names, key=len, reverse=True):
+            e = encode("/" + n)[1:]
+            if rest == e or rest.startswith(e + "-"):
+                p = os.path.join(d, n)
+                if os.path.isdir(p):
+                    got = walk(p, rest[len(e) + 1:])
+                    if got:
+                        return got
+        return None
+    return walk(root, name[1:])
+
+
 def history_folders(config_dir):
-    """{folder: sessions} for folders that already have Claude history in this config folder."""
+    """{folder: sessions} for folders that already have Claude history in this config folder (the cwd recorded in
+    its newest transcripts, else the folder name decoded against the file system)."""
     out = {}
     for pd in glob.glob(os.path.join(_x(config_dir), "projects", "*")):
         if not os.path.isdir(pd):
             continue
         tx = sorted(glob.glob(os.path.join(pd, "*.jsonl")), key=os.path.getmtime, reverse=True)
-        cwd = next((c for c in (_tx_cwd(f) for f in tx[:3]) if c), None)
+        cwd = next((c for c in (_tx_cwd(f) for f in tx[:3]) if c), None) or decode(os.path.basename(pd))
         if cwd and encode(cwd) == os.path.basename(pd) and os.path.isdir(cwd):
             out[_x(cwd)] = len(tx)
     return out
@@ -155,9 +186,16 @@ SKIP = {"node_modules", "venv", ".venv", "__pycache__", "site-packages", "dist",
         "snap", "go", "Applications", "AppData"}
 
 
-def git_repos(root=HOME, depth=3, limit_s=6.0):
-    """Git repos under root up to `depth` levels (hidden folders and dependency folders skipped; never descends into
-    a repo; stops after limit_s seconds)."""
+# 2026-12-11 (fresh-install test): plain folders count too, git or not. A folder with one of these files is a project
+# (the walk does not descend into it); ".git" -> source "git", any other marker -> source "folder".
+PROJECT_MARKERS = (".git", "CLAUDE.md", "package.json", "pyproject.toml", "setup.py", "requirements.txt", "go.mod",
+                   "Cargo.toml", "pom.xml", "build.gradle", "Gemfile", "composer.json", "main.tf", "terragrunt.hcl")
+
+
+def project_dirs(root=HOME, depth=3, limit_s=6.0):
+    """[(folder, "git" | "folder")]: project folders under root up to `depth` levels: git repos and plain folders with
+    a CLAUDE.md, package.json, pyproject.toml, ... (PROJECT_MARKERS). Hidden folders and dependency folders are
+    skipped; never descends into a project; stops after limit_s seconds."""
     out, t0, root = [], time.time(), _x(root)
     stack = [(root, 0)]
     while stack and time.time() - t0 < limit_s:
@@ -166,9 +204,13 @@ def git_repos(root=HOME, depth=3, limit_s=6.0):
             names = os.listdir(d)
         except OSError:
             continue
-        if ".git" in names and d != root:
-            out.append(d)
-            continue
+        if d != root:
+            if ".git" in names:
+                out.append((d, "git"))
+                continue
+            if any(m in names and os.path.isfile(os.path.join(d, m)) for m in PROJECT_MARKERS[1:]):
+                out.append((d, "folder"))
+                continue
         if lvl >= depth:
             continue
         for n in sorted(names, reverse=True):
@@ -180,8 +222,14 @@ def git_repos(root=HOME, depth=3, limit_s=6.0):
     return sorted(out)
 
 
+def git_repos(root=HOME, depth=3, limit_s=6.0):
+    """Git repos under root up to `depth` levels (see project_dirs)."""
+    return [p for p, k in project_dirs(root, depth, limit_s) if k == "git"]
+
+
 def candidates(home=HOME, depth=3, launch_dir=None, dirs=None):
-    """Folders the person probably works in: git repos under home, folders with Claude history, the launch folder.
+    """Folders the person probably works in: project folders under home (git repos and plain folders with CLAUDE.md,
+    package.json, pyproject.toml, ...), folders with Claude history, the launch folder.
     [{path, sources: [...], sessions: {config_dir: n}, claude_md, memory}] sorted by past sessions then path."""
     dirs = dirs if dirs is not None else config_dirs()
     c = {}
@@ -194,8 +242,8 @@ def candidates(home=HOME, depth=3, launch_dir=None, dirs=None):
             if src not in e["sources"]:
                 e["sources"].append(src)
 
-    for r in git_repos(home, depth):
-        add(r, "git")
+    for r, kind in project_dirs(home, depth):
+        add(r, kind)
     for d in dirs:
         for p in history_folders(d):
             add(p, "history")

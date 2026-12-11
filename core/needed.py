@@ -59,6 +59,7 @@ _ASK = ("Interview me first with the AskUserQuestion tool (arrow-key options, a 
 OPTIONAL = {
     "alert-watcher": {
         "purpose": "Triages alarm cards posted in a Google Chat space and posts a short verdict.",
+        "script": "bots/alert_watcher.py",  # not shipped: the card says "Claude writes it for you" until it exists
         "prompt": "Set up Alarm Triage (bot id alert-watcher) for AgentLord on this computer. What it is for: it reads "
                   "alarm cards (e.g. CloudWatch / monitoring alerts) posted into a Google Chat space, has Claude look "
                   "into each one, and replies in the alarm thread with a short verdict (urgent or not, and why). What "
@@ -225,6 +226,13 @@ def _auto_on(k):
     return False
 
 
+def unbuilt(root=None):
+    """OPTIONAL bots whose script is not in this folder yet (Set up with Claude writes it). 2026-12-11: the fresh
+    install offered Alarm Triage as if it could simply be switched on."""
+    root = root or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    return sorted(k for k, v in OPTIONAL.items() if v.get("script") and not os.path.exists(os.path.join(root, v["script"])))
+
+
 def optional_off(name):
     """True for an OPTIONAL bot nobody has set up yet (grey "Optional · off", never started, never counted)."""
     k = canon(name)
@@ -305,7 +313,7 @@ def summary():
     """For /api/status and the dashboard: {"connectors": [...], "bots": [...]} of the ids marked Not needed."""
     s = off_set()
     return {"connectors": sorted(k for k in s if k in CONNECTORS), "bots": sorted(k for k in s if k in BOTS),
-            "optional_off": sorted(k for k in OPTIONAL if optional_off(k))}
+            "optional_off": sorted(k for k in OPTIONAL if optional_off(k)), "unbuilt": unbuilt()}
 
 
 def main(argv):
