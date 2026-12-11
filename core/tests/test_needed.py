@@ -26,6 +26,26 @@ class T(unittest.TestCase):
         self.assertEqual(got, [(102, "/srv/al-b")])
         self.assertEqual(needed.other_teams_keepers(root, ps_out="", home_of=homes.get), [])
 
+    def test_enable_teams_keeps_a_shared_keeper_off(self):
+        """2026-12-11: Enable on the Teams card turns its bots on, but not a second keeper on a shared session."""
+        from unittest import mock
+        needed.set_needed("teams", False)
+        with mock.patch.object(needed, "other_teams_keepers", return_value=[(102, "/srv/al-b")]):
+            ok, msg, ids = needed.set_needed("teams", True)
+        self.assertTrue(ok)
+        self.assertNotIn("teams-keeper", ids)
+        self.assertIn("stays off", msg)
+        self.assertFalse(needed.off("teams") or needed.off("teams-mediator"))
+        self.assertTrue(needed.off("teams-keeper"))
+        with mock.patch.object(needed, "other_teams_keepers", return_value=[(102, "/srv/al-b")]):
+            needed.set_needed("teams-keeper", True)  # an explicit Enable on the keeper itself still works
+        self.assertFalse(needed.off("teams-keeper"))
+        needed.set_needed("teams", False)
+        with mock.patch.object(needed, "other_teams_keepers", return_value=[]):
+            ok, msg, ids = needed.set_needed("teams", True)  # no other keeper: the keeper comes back with Teams
+        self.assertIn("teams-keeper", ids)
+        self.assertFalse(needed.off("teams-keeper"))
+
     def test_aliases(self):
         for n in ("bot-telegram", "telegram-bridge", "telegram", "bot-telegram.service", "bridge.log"):
             self.assertEqual(needed.canon(n), "telegram", n)

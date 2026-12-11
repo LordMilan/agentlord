@@ -175,9 +175,23 @@ def set_needed(name, needed):
     if not k:
         return False, "unknown connector or bot: %s" % name, []
     ids = [k] + (bots_of(k) if k in CONNECTORS else [])
+    note = ""
+    if needed and "teams-keeper" in ids and k != "teams-keeper" and keeper_elsewhere():
+        # 2026-12-11: Enable on the Teams card must not bring back a SECOND keeper on a shared Teams session (two
+        # keepers log each other out); only an explicit "Enable" on the keeper itself turns it on
+        ids.remove("teams-keeper")
+        note = " (Teams Login Keeper stays off: another AgentLord keeps this Teams login alive)"
     config.save_local(NAME, {"not_needed": {i: (not needed) for i in ids}})
     lab = CONNECTORS.get(k) or BOTS[k][0]
-    return True, "%s: %s" % (lab, "enabled" if needed else "marked Not needed"), ids
+    return True, "%s: %s%s" % (lab, "enabled" if needed else "marked Not needed", note), ids
+
+
+def keeper_elsewhere():
+    """True when another install's Teams Login Keeper shares this Teams session (other_teams_keepers)."""
+    try:
+        return bool(other_teams_keepers())
+    except Exception:
+        return False
 
 
 def conn_of(bot):

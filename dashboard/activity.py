@@ -1370,6 +1370,8 @@ def worker_request(cfg, body, trust_context=False):
            "chat_reply": None if (old and cr is None) else bool(cr), "context": ctx or {}, "by": "dashboard " + cfg["host"]}
     if body.get("cwd") == "app":  # 2026-12-10: settings / setup / update chats start IN the app folder
         req["cwd"] = "app"
+    if body.get("sched") and SAFE.match(str(body.get("sched"))):  # 2026-12-11: started by this schedule (its home)
+        req["sched"] = str(body["sched"])
     if lab:  # names2: kept by the dashboard (orders/<ORDER>-name.txt); chat-orders ignores the extra key
         req["label"] = lab
         try:

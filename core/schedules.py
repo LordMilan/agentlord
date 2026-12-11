@@ -142,7 +142,8 @@ def _queue(s, why):
         ok, msg, name = _to_home(s, why, text)
         if ok:
             return ok, msg, name
-    return activity.worker_request(cfg, {"text": text, "chat_reply": False, "label": s.get("label") or s["id"]})
+    return activity.worker_request(cfg, {"text": text, "chat_reply": False, "label": s.get("label") or s["id"],
+                                         "sched": s["id"]})
 
 
 # A recurring schedule keeps ONE chat (results arrive in the same conversation, whichever host is active). Every run is typed into that conversation
@@ -163,11 +164,13 @@ def _home(s, st=None):
     return None
 
 
-def reserved():
-    """ORDER names that belong to a schedule's home chat (never handed to another worker)."""
+def reserved(skip=None):
+    """ORDER names that belong to a schedule's home chat (never handed to another worker). skip = a schedule id whose
+    own home is not counted: its first run starts the worker that fire() has just made the home (2026-12-11: that
+    worker got an "x" name, and the home pointed at a chat that never existed)."""
     out, st = set(), _load(STATE, {})
     for s in load():
-        if not s.get("once"):
+        if not s.get("once") and s.get("id") != skip:
             h = _home(s, st)
             if h:
                 out.add(h["name"])

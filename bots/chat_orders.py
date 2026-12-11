@@ -591,11 +591,12 @@ class NoLogin(Exception):
     pass
 
 
-def _sched_reserved():
-    """ORDER names owned by a recurring schedule's home chat (core/schedules.py reserved()); empty on any error."""
+def _sched_reserved(skip=None):
+    """ORDER names owned by a recurring schedule's home chat (core/schedules.py reserved()); empty on any error.
+    skip = the schedule that queued this request (its own home name is the name it should get)."""
     try:
         import schedules
-        return schedules.reserved()
+        return schedules.reserved(skip)
     except Exception:
         return set()
 
@@ -624,7 +625,8 @@ def start_owner_worker(state, req):
     name = str(req.get("name") or "")
     if not re.match(r"^ORDER-\d{4}x{0,5}$", name):
         name = time.strftime("ORDER-%H%M")
-    while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
+    own = str(req.get("sched") or "") or None
+    while name in bridge.live_sessions() or name in _sched_reserved(own):  # schedule home chats keep their name
         name += "x"
     wcwd, wacct = workdir_for(config.owner_name(), "", text, ws="me")
     if req.get("cwd") == "app":  # 2026-12-10: settings / setup / update chats run IN the app folder (no `cd X &&`)
