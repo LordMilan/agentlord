@@ -10,6 +10,11 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Fix: a message from Google Chat / Telegram is never typed into a pane where Claude has exited (only the shell the
+  run script leaves was there, so the text ran as a shell command). The bridge starts that session again (resuming
+  its conversation) and says so; `bridge.submit` refuses to type into a shell; `wait_ready` no longer takes Claude's
+  "Do you trust this folder?" dialog (lower-case "enter to confirm" in Claude Code 2.1.34x) for a ready prompt.
+
 - Fix (fresh install, 2026-12-11 end-to-end test): with `CLAUDE_CONFIG_DIR=~/.claude` exported, workers stopped on
   "Do you trust the files in this folder?" because the trust mark went into `~/.claude.json` while Claude reads
   `~/.claude/.claude.json`; the mark now goes into the file Claude really reads (and the other one when it exists).
