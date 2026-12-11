@@ -619,7 +619,10 @@ function cfgBackOf(name){try{const v=JSON.parse(localStorage.getItem('cfgback:'+
 function cfgBackSet(name,page){if(!name||!page)return;try{localStorage.setItem('cfgback:'+name,JSON.stringify({page,label:cfgLabel(page),t:Date.now()}));}catch(e){}}
 let CFGB_GO=null;
 function cfgRefresh(pg){try{if((pg==='conn'||pg==='groups'||pg==='remote')&&typeof loadGroups==='function')loadGroups(true);}catch(e){}}
-function cfgShow(pg){try{go(pg);}catch(e){} cfgRefresh(pg);}
+/* 2026-12-11: back on the page, the "Claude is changing this now" banner reads FRESH chat states at once (it kept the
+   start-time "starting" for up to 20 s after the chat said Done) */
+function cfgShow(pg){try{go(pg);}catch(e){} cfgRefresh(pg);
+  try{if(typeof loadActivity==='function'&&typeof cfgBanner==='function')Promise.resolve(loadActivity()).then(cfgBanner,()=>{});}catch(e){}}
 function cfgGoBack(){
   const b=CH.cfgBack; if(!b)return;
   if(!PANE&&history.state&&history.state.chat){CFGB_GO=b.page;history.back();return;}  // the popstate handler finishes it

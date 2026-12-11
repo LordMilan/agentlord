@@ -34,6 +34,12 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 - Fix: chat previews keep a plain `6*7` or `snake_case` (they showed `67`); only markdown markers are removed.
 - The start strip's "session ended" failure no longer points to a Resume button it does not show, and says its reason
   once.
+- Fix: back on a settings page after a Configure with Claude chat, the banner shows "Claude changed this" at once
+  (it said "Claude is changing this now (starting)" for up to 20 s after the chat said Done).
+- Enable on the Teams card no longer turns the Teams Login Keeper back on while another AgentLord's keeper shares the
+  Teams login (two keepers log each other out); an explicit Enable on the keeper itself still works.
+- Fix: a recurring schedule's first run keeps the ORDER name it was given (it became ORDER-xxxxx, so its home chat
+  pointed at a chat that never existed and "Run now" named the wrong order).
 
 - Fix: opening Settings > Connections / Knowledge / About (or any Settings tab) from a link no longer breaks the page.
 - Owner bypass: Claude's one-time "Bypass Permissions mode" warning is accepted up front in that config's

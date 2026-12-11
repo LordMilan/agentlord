@@ -399,7 +399,7 @@ function cfgBanner(){
         (rep?'<div class="cb-r">what changed: '+esc(rep)+'</div>':'')+'</div>';}
     if(!r.done)cfgRunSet(k,r);});
   clearInterval(CFG_POLL); CFG_POLL=0;
-  if(live)CFG_POLL=setInterval(()=>{if(document.visibilityState==='visible'&&typeof loadActivity==='function')Promise.resolve(loadActivity()).then(cfgBanner);},10000);}
+  if(live)CFG_POLL=setInterval(()=>{if(document.visibilityState==='visible'&&typeof loadActivity==='function')Promise.resolve(loadActivity()).then(cfgBanner);},5000);}
 setInterval(()=>{if(typeof sec!=='undefined'&&sec==='settings')cfgBanner();},5000);
 function cfgExtra(k){ /* live context the page already has */
   let x='';

@@ -62,4 +62,11 @@ for k, p in C.PAGES.items():
     check(('data-cfg="%s"' % k) in ui, "%s: settings page has a Configure-with-Claude slot" % k)
     check(('data-sub="%s"' % k) in settingsui.nav_html(), "%s: in the nav" % k)
     check(('<div class="subp" data-sub="%s"' % k) in ui, "%s: page exists" % k)
+# 2026-12-11 (fresh-install e2e): back on the settings page the banner reloads the chat states at once (it said
+# "Claude is changing this now (starting)" for ~20 s after the chat said Done) and a running config chat polls every 5 s
+_cu = open(os.path.join(ROOT, "dashboard", "chatui.py"), encoding="utf-8").read()
+_m = re.search(r"function cfgShow\(pg\)\{.*?\}\}", _cu, re.S)
+check(_m and "loadActivity()" in _m.group(0) and "cfgBanner" in _m.group(0), "cfgShow reloads states for the banner")
+_cc = open(os.path.join(ROOT, "dashboard", "claudecfg.py"), encoding="utf-8").read()
+check("then(cfgBanner);},5000)" in _cc, "running config chat: banner polls every 5 s")
 print("test_claudecfg: %d checks OK" % ok)
