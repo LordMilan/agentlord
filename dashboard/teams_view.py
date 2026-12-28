@@ -16,6 +16,7 @@ REOPEN = os.path.join(ROOT, "run", "teams-reopen")
 MSTEAMS = os.path.expanduser("~/.local/bin/msteams")
 import threading
 _busy = set()
+_busy_lock = threading.Lock()
 
 
 def _remote():
@@ -71,16 +72,30 @@ def _swr(cache, key, ttl, fetch):
         return hit[1]
     # 2026-12-09: a copy hours old hid Claude's replies until the background refresh landed. Older than 2 min =
     # fetch now (the remote ssh is ~1 s with ControlMaster).
-    if hit and time.time() - hit[0] > 120:
+    # Single-flight for the waiting paths too: an open chat polls every 3 s and a remote fetch can take 10-25 s
+    # (slow links, small hosts), so cold/old keys used to start several fetches at once. While one fetch for a
+    # key runs, other requests get the copy they have (or nothing) at once.
+    if not hit or time.time() - hit[0] > 120:
+        with _busy_lock:
+            if key in _busy:
+                return hit[1] if hit else []
+            _busy.add(key)
         try:
             v = fetch()
             cache[key] = (time.time(), v)
             return v
         except Exception:
-            return hit[1]
+            if hit:
+                return hit[1]
+            raise
+        finally:
+            _busy.discard(key)
     if hit:
-        if key not in _busy:
-            _busy.add(key)
+        with _busy_lock:
+            first = key not in _busy
+            if first:
+                _busy.add(key)
+        if first:
             def bg():
                 try:
                     cache[key] = (time.time(), fetch())
@@ -90,9 +105,7 @@ def _swr(cache, key, ttl, fetch):
                     _busy.discard(key)
             threading.Thread(target=bg, daemon=True).start()
         return hit[1]
-    v = fetch()
-    cache[key] = (time.time(), v)
-    return v
+    return []  # unreachable: a cold key is fetched above
 _cache = {}
 
 
