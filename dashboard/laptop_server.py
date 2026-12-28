@@ -763,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(peer_groups())
                 return self._json(groups.cached("laptop"))
             if u.path == "/api/activity":
-                return self._json(activity.build(ACT_CFG) if qs.get("local") else combined_activity())
+                return self._json(activity.slim(activity.build(ACT_CFG) if qs.get("local") else combined_activity()))
             if u.path in ("/api/activity/detail", "/api/activity/pane") and qs.get("host", [""])[0] == "phone":
                 nm, kd = qs.get("name", [""])[0], qs.get("kind", [""])[0]
                 if not activity.SAFE.match(nm) or (kd and not activity.SAFE.match(kd)):

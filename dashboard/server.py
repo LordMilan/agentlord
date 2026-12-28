@@ -860,7 +860,8 @@ def act_cfg():
 # on stdin (never in the shell string). Replies come back gzipped: laptop->phone is slow (25 KB plain 16 s, gzip 3.5 s). Ssh alias `laptop` (proot ~/.ssh/config), 10 s connect, 20 s total.
 # ---------------------------------------------------------------------------
 REMOTE_TTL = 20
-_remote = {"ts": 0, "data": None, "ok_ts": 0}
+REMOTE_SWR = 120  # serve a laptop copy younger than this while it refreshes in the background
+_remote = {"ts": 0, "data": None, "ok_ts": 0, "busy": False}
 _remote_lock = threading.Lock()
 
 
@@ -982,21 +983,106 @@ def laptop_active():
         return False
 
 
-def remote_activity():
-    """2026-12-04: the SAME list on both dashboards: the active host's items + the standby host's still-live
-    sessions. The laptop's part is its local-only build (/api/activity?local=1, so nothing loops back), fetched on
-    page refresh only and cached REMOTE_TTL s."""
-    now = time.time()
-    with _remote_lock:
-        if _remote["data"] is None or now - _remote["ts"] >= REMOTE_TTL:
-            d, err = laptop_call("/api/activity?local=1")
+# activity.build() can take seconds on a small host (e.g. a phone), and it ran on every refresh, after the laptop
+# fetch. Now the last build is served at once and rebuilt in the background (stale-while-revalidate): fresh
+# < LOCAL_FRESH s, reused up to LOCAL_MAX s while a rebuild runs, built synchronously only when older or missing.
+# Any POST marks it stale so a button press shows on the next refresh.
+LOCAL_FRESH, LOCAL_MAX = 6, 90
+_loc = {"data": None, "ts": 0.0, "busy": False, "dirty": False}
+_loc_lock = threading.Lock()
+
+
+def _loc_rebuild():
+    try:
+        d = activity.build(act_cfg())
+        with _loc_lock:
+            _loc.update(data=json.dumps(d), ts=time.time())
+    finally:
+        with _loc_lock:
+            _loc["busy"] = False
+
+
+def _loc_kick():
+    """Start a background rebuild unless one runs or the copy is fresh."""
+    with _loc_lock:
+        if _loc["busy"] or (_loc["data"] and not _loc["dirty"] and time.time() - _loc["ts"] < LOCAL_FRESH):
+            return
+        _loc["busy"], _loc["dirty"] = True, False
+    threading.Thread(target=_loc_rebuild, daemon=True).start()
+
+
+def local_activity():
+    """This host's activity list, from the cache when possible (a fresh copy for the caller to change)."""
+    with _loc_lock:
+        dirty = _loc["dirty"]  # read before the kick clears it: after a button press, wait for the new build
+    _loc_kick()
+    with _loc_lock:
+        raw, age = _loc["data"], time.time() - _loc["ts"]
+    if raw is None or age > LOCAL_MAX or dirty:
+        raw = None
+        deadline = time.time() + 20
+        while time.time() < deadline:  # wait for the running build
+            with _loc_lock:
+                if not _loc["busy"] and _loc["data"] is not None:
+                    raw = _loc["data"]
+                    break
+            time.sleep(0.1)
+        if raw is None:
+            return activity.build(act_cfg())
+    return json.loads(raw)
+
+
+def local_reset():
+    with _loc_lock:
+        _loc["dirty"] = True
+
+
+def _remote_fetch():
+    """Fetch the laptop's local list into _remote (callers hold no lock; one fetch at a time via _remote["busy"])."""
+    try:
+        d, err = laptop_call("/api/activity?local=1")
+        now = time.time()
+        with _remote_lock:
             _remote["ts"] = now
             if d is not None and not d.get("error"):
                 _remote.update(data=d, ok_ts=now, err=None)
             else:
                 _remote["err"] = err or (d or {}).get("error") or "?"
+    finally:
+        with _remote_lock:
+            _remote["busy"] = False
+
+
+def remote_activity():
+    """2026-12-04: the SAME list on both dashboards: the active host's items + the standby host's still-live
+    sessions. The laptop's part is its local-only build (/api/activity?local=1, so nothing loops back), fetched on
+    page refresh only and cached REMOTE_TTL s. With a laptop copy younger than REMOTE_SWR s it is served at once and
+    refreshed in the background (the page polls); the request waits only after a button press (remote_reset) or
+    with no recent copy. The local build runs in parallel."""
+    _loc_kick()
+    now = time.time()
+    wait = False
+    with _remote_lock:
+        if (_remote["data"] is None or now - _remote["ts"] >= REMOTE_TTL) and not _remote.get("busy"):
+            have = _remote["data"] is not None and _remote["ts"] != 0 and now - (_remote["ok_ts"] or 0) < REMOTE_SWR
+            _remote["busy"] = True
+            wait = not have
+            if have:
+                threading.Thread(target=_remote_fetch, daemon=True).start()
+        elif _remote.get("busy") and (_remote["data"] is None or _remote["ts"] == 0):
+            wait = None  # another request is fetching and we have nothing usable: wait for it below
+    if wait:
+        _remote_fetch()
+    elif wait is None:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with _remote_lock:
+                if not _remote.get("busy"):
+                    break
+            time.sleep(0.1)
+    with _remote_lock:
         d, err, ok_ts = _remote["data"], _remote.get("err"), _remote["ok_ts"]
-    loc = activity.build(act_cfg())
+    loc = local_activity()
     la = laptop_active()
     meta = {"remote": "laptop", "remote_role": "active" if la else "standby", "remote_ts": int(ok_ts) if ok_ts else None}
     if err:
@@ -1264,7 +1350,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 fwd = qs.get("host", [""])[0] == "laptop"
                 if path == "/api/activity":
-                    self._json(activity.build(act_cfg()) if qs.get("local") else remote_activity())
+                    self._json(activity.slim(local_activity() if qs.get("local") else remote_activity()))
                 elif fwd:  # a laptop card: detail / pane from the laptop (click-only)
                     nm, kd = qs.get("name", [""])[0], qs.get("kind", [""])[0]
                     if not activity.SAFE.match(nm) or (kd and not activity.SAFE.match(kd)):
@@ -1315,6 +1401,7 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
+        local_reset()  # a button press shows on the next list refresh
         u = urlparse(self.path)
         qs = parse_qs(u.query)
         ok, _ = self._authed(qs)
@@ -1642,7 +1729,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def _push_collect():
     """Needs-you items for the push notifier: this host's build + the laptop's cached part (no extra ssh)."""
-    loc = activity.build(act_cfg())
+    loc = local_activity()  # shares the cached build
     with _remote_lock:
         d = _remote["data"] if time.time() - (_remote["ok_ts"] or 0) < 180 else None
     return activity.combine(loc, d, {})

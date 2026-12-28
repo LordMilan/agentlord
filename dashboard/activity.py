@@ -4194,3 +4194,35 @@ def answer_ask(cfg, name, ask):
             mark_answered(name)
             return True, "answered"
     return False, "sent, but the picker is still open: check the screen"
+
+
+# The list ships metadata + a short preview for finished chats; the full text comes from /api/chat when one is opened
+# (about a third of the payload). Search (chatui wKey) reads person/where/ask/title/name, which stay.
+SLIM_CUT = 100
+
+
+def _cut(s, n=SLIM_CUT):
+    s = s or ""
+    return s if len(s) <= n else s[:n - 1].rstrip() + "\u2026"
+
+
+def slim(d):
+    """Shrink finished workers in an /api/activity reply in place (idempotent). Returns d."""
+    try:
+        for w in (d or {}).get("workers") or []:
+            if not isinstance(w, dict) or w.get("live") or w.get("status") not in ("done", "ended", "stopped", "idle"):
+                continue
+            w.pop("ask_full", None)
+            if isinstance(w.get("ask"), str):
+                w["ask"] = _cut(w["ask"], 120)
+            if isinstance(w.get("reply"), dict) and w["reply"].get("text"):
+                w["reply"] = dict(w["reply"], text=_cut(w["reply"]["text"]))
+            if isinstance(w.get("did"), str):
+                w["did"] = _cut(w["did"])
+            if isinstance(w.get("last_in"), dict) and w["last_in"].get("text"):
+                w["last_in"] = dict(w["last_in"], text=_cut(w["last_in"]["text"]))
+            if isinstance(w.get("mine"), list):
+                w["mine"] = [dict(m, text=_cut(m.get("text"), 80)) if isinstance(m, dict) else m for m in w["mine"][-3:]]
+    except Exception:
+        pass
+    return d
