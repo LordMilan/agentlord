@@ -117,7 +117,7 @@ def _j(p):
 
 
 def asks():
-    """{ask_id: ask} open + finished (14 days), each with live/status."""
+    """{ask_id: ask} open + finished (60 days), each with live/status."""
     st = _j(STATE)
     out = {}
     for k, a in (st.get("done") or {}).items():

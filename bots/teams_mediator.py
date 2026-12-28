@@ -414,11 +414,11 @@ def deliver(st, ckey, sender, space, msgs, sim=False):
 
 
 def done_ask(st, ask_id, a, how):
-    """Finished asks stay 14 days for the dashboard's chat list (dashboard/teams_view.py)."""
+    """Finished asks stay 60 days for the dashboard's chat list (dashboard/teams_view.py)."""
     a.update(ended=int(time.time()), status=how)
     h = st.setdefault("done", {})
     h[ask_id] = a
-    for k in [k for k, v in h.items() if time.time() - v.get("ended", 0) > 14 * 86400]:
+    for k in [k for k, v in h.items() if time.time() - v.get("ended", 0) > 60 * 86400]:
         h.pop(k)
 
 

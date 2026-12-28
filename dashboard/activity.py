@@ -1454,7 +1454,7 @@ def build(cfg):
         pass
     workers = []
     mine = owner_replies(cfg)
-    # 2026-12-07: the board keeps 24 h; ended orders of the last 14 days come from orders/archive.json
+    # 2026-12-07: the board keeps 24 h; ended orders of the last WINDOW_DAYS (60) days come from orders/archive.json
     if board:
         try:
             _arch_mod(cfg).upsert({n: o for n, o in board.items() if n.startswith("ORDER-")})
@@ -2823,7 +2823,7 @@ def _arch_mod(cfg):
 
 
 def archive(cfg, days=None):
-    """{name: record} of ended orders kept by order_archive.py (last 14 days by default). Never raises."""
+    """{name: record} of ended orders kept by order_archive.py (last 60 days by default). Never raises."""
     try:
         m = _arch_mod(cfg)
         return m.load(days or m.WINDOW_DAYS)
@@ -3447,7 +3447,7 @@ def combine(primary, standby, meta):
     """2026-12-04: one list on both dashboards = the active host's build() + the standby host's still-live
     workers/sessions (each card already carries its host). meta: remote, remote_role, remote_ts, remote_error."""
     out = json.loads(json.dumps(primary or {"workers": [], "needs": [], "gchat": [], "instr": [], "alerts": []}))
-    # 2026-12-07: also the standby host's ENDED orders (board + archive, 14 days), so a person's chat groups the
+    # 2026-12-07: also the standby host's ENDED orders (board + archive, 60 days), so a person's chat groups the
     # orders of both hosts; they carry their host, so actions/chat reads go to the host that owns them
     sw = (standby or {}).get("workers", [])
     seen = {(w.get("host"), w["name"]) for w in out["workers"]}
