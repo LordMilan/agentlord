@@ -16,7 +16,7 @@ ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width
 
 HTML = r"""
 <section class="pg" data-pg="pinned" aria-label="Pinned messages">
-  <div class="pg-in narrow">
+  <div class="pg-in">
     @@BRANDBAR@@
     <div class="pg-h"><h1>Pinned</h1><span class="small" id="pinCnt"></span></div>
     <p class="desc">Messages you pinned in any chat. A copy is kept here, so a pin stays even when the chat is gone.</p>
@@ -28,6 +28,7 @@ HTML = r"""
 """
 
 CSS = r"""
+.pg[data-pg="pinned"] .pg-in{max-width:none;margin:0}
 /* ===== pinned messages ===== */
 body[data-sec=pinned] .ms{grid-template-columns:76px 1fr}
 body[data-sec=pinned] .cl,body[data-sec=pinned] .cvp{display:none}
