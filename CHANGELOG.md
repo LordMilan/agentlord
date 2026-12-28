@@ -10,6 +10,32 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Fix (remote machine): every remote call now rides a shared, long-lived ssh master (two of them, calls alternate).
+  ssh's own `ControlMaster=auto` silently opened a brand new connection whenever the master was busy or full (sshd
+  allows 10 channels per connection), which with the **aws-ssm** method meant a new SSM session per poll round:
+  hundreds an hour, enough to trip a security alert. Calls now fail rather than open a new session, a missing master
+  is restarted at most once a minute, and where a master cannot run, direct sessions are capped at one a minute.
+  `REMOTE_MUX=0` restores plain direct sessions. The Settings > Connections **Test** button still connects directly.
+- Teams chats: at most one remote fetch per chat at a time (an open chat polls every 3 s; on a slow link several
+  fetches used to pile up). Other requests get the copy they have at once.
+- Phone -> laptop: one kept-open `ssh -N -L` tunnel to the laptop dashboard instead of a new ssh per call (the per-call
+  ssh stays as the fallback; a POST that reached the laptop is never repeated). The laptop gzips JSON replies over
+  2 KB when asked. `LAPTOP_TUNNEL=0` turns the tunnel off, `LAPTOP_TUNNEL_PORT` picks the local port (default 18899).
+- Faster chat list: `/api/activity` ships metadata and a short preview for finished chats (opening one loads its full
+  text as before); the phone serves its own last list build at once and rebuilds it in the background, and serves
+  the laptop's part from a copy under 2 min old while it refreshes. A button press still shows on the next refresh.
+- Optional (OFF by default): the laptop dashboard can also listen on the machine's Tailscale IP, for opening it
+  straight from a phone. Set `LAPTOP_DASH_REMOTE=1` for the dashboard and restart it; every request there needs a login
+  cookie, obtained with a one-time link (15 min, single use) from `python3 dashboard/laptop_server.py --login-link`.
+  The lasting secret lives in `dashboard/.laptop-remote-token` (600, gitignored) and never appears in a URL. Works
+  behind `tailscale serve` (HTTPS) too. Only use it on a tailnet you trust: the dashboard can start Claude workers.
+- Fix: a new worker never reuses the name of an earlier worker that still has files or board/archive records
+  (ORDER-1005 at 10:05 on another day showed the old worker's messages in the new chat); it gets an "x" instead.
+- Fix: ended chats with an "x" name (a second ask in the same minute) are kept in the archive; ended chats and
+  finished Teams asks stay listed for 60 days (was 14).
+- Fix (Teams): a reply-with-quote whose preview has bullets the stored copy lacks is still split correctly, and a bot
+  post that starts with a Markdown link is recognised as the bot's own (it read back as the owner's typing).
+
 - Chat shows flow diagrams: a worker reply with a fenced ```` ```mermaid ```` block is drawn as a diagram (flowchart,
   sequence, etc.) with **Copy source** and **Full size** buttons. mermaid.js 11.4.1 (MIT, byte-identical to the npm
   package) is bundled in `dashboard/static/vendor/` and loads only when a diagram appears; strict security level, the
