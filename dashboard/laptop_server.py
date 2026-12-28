@@ -15,6 +15,8 @@ Differences on purpose:
 Binds 127.0.0.1 only (WSL forwards localhost to Windows). No token: instead every POST must carry the
 header X-Dash: 1 (a cross-site page cannot send it without a CORS preflight, which is never answered) and
 the Host header must be localhost/127.0.0.1 (no DNS rebinding). Python standard library only.
+Optional (OFF by default, LAPTOP_DASH_REMOTE=1): a second listener on this machine's Tailscale IP, where every request
+also needs a login cookie obtained through a one-time link (`laptop_server.py --login-link`); see RemoteHandler.
 
 Routes
   GET  /                      dashboard HTML
@@ -1058,7 +1060,221 @@ def _push_down():
     return [u["name"] for u in units_status() if u["active"] == "failed" and not u["quiet"]]
 
 
+# Optional second listener on this machine's Tailscale IP, to open the laptop dashboard straight from a phone (OFF by
+# default; LAPTOP_DASH_REMOTE=1 in the dashboard's environment turns it on). A tailnet can be shared with other people,
+# so every request there needs the login cookie. A link carries only a ONE-TIME code (15 min, single use;
+# `python3 dashboard/laptop_server.py --login-link`), exchanged for the cookie; the lasting secret never appears in a
+# URL. It also works behind `tailscale serve` (HTTPS, tailnet only), so the PWA can cache the page.
+REMOTE_SECRET_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".laptop-remote-token")
+LOGIN_CODES = os.path.join(BOT_DIR, "run", "laptop-login-codes.json")
+REMOTE_COOKIE = "ldash"
+
+
+def remote_enabled():
+    return os.environ.get("LAPTOP_DASH_REMOTE", "0") == "1"
+
+
+def _remote_secret():
+    try:
+        v = open(REMOTE_SECRET_FILE).read().strip()
+        if len(v) >= 32:
+            return v
+    except OSError:
+        pass
+    import secrets as _sec
+    v = _sec.token_urlsafe(32)
+    fd = os.open(REMOTE_SECRET_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(v + "\n")
+    return v
+
+
+def _tailscale_ip():
+    try:
+        r = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=10)
+        ip = (r.stdout or "").split()[0] if (r.stdout or "").strip() else ""
+        return ip if re.match(r"^100\.\d+\.\d+\.\d+$", ip) else ""
+    except Exception:
+        return ""
+
+
+def _tailscale_names():
+    """MagicDNS short + full names of this machine (the full one is what `tailscale serve` HTTPS uses)."""
+    try:
+        d = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=10).stdout)
+        full = [x.lower() for x in (d.get("CertDomains") or [])]
+        host = (d.get("Self") or {}).get("HostName", "").lower()
+        return set(full) | {f.split(".")[0] for f in full} | ({host} if host else set())
+    except Exception:
+        return set()
+
+
+def _codes_save(d):
+    os.makedirs(os.path.dirname(LOGIN_CODES), exist_ok=True)
+    tmp = LOGIN_CODES + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, LOGIN_CODES)
+
+
+def new_login_code(minutes=15):
+    import secrets as _sec
+    code = _sec.token_urlsafe(18)
+    try:
+        d = json.load(open(LOGIN_CODES))
+    except Exception:
+        d = {}
+    now = time.time()
+    d = {k: v for k, v in d.items() if v > now}
+    d[code] = now + minutes * 60
+    _codes_save(d)
+    return code
+
+
+def use_login_code(code):
+    """True once per valid code; the code is removed either way."""
+    import hmac as _h
+    try:
+        d = json.load(open(LOGIN_CODES))
+    except Exception:
+        return False
+    now, ok = time.time(), False
+    for k in list(d):
+        if d[k] <= now:
+            d.pop(k)
+        elif code and _h.compare_digest(k, code):
+            d.pop(k)
+            ok = True
+    _codes_save(d)
+    return ok
+
+
+class RemoteHandler(Handler):
+    """Handler on the Tailscale IP: same pages and API, plus the login cookie, gzip and an ETag on the page."""
+    hosts = set()
+
+    def _host_ok(self):
+        h = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        return h in self.hosts
+
+    def _cookie_ok(self):
+        import hmac as _h
+        from http.cookies import SimpleCookie
+        try:
+            c = SimpleCookie(self.headers.get("Cookie", ""))
+        except Exception:
+            return False
+        return REMOTE_COOKIE in c and _h.compare_digest(c[REMOTE_COOKIE].value, _remote_secret())
+
+    def _send(self, code, ctype, body):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        etag = None
+        if code == 200 and ctype.startswith("text/html"):
+            import hashlib
+            etag = '"%s"' % hashlib.sha1(body).hexdigest()[:20]
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.end_headers()
+                return
+        gz = len(body) > 2048 and "gzip" in (self.headers.get("Accept-Encoding") or "") and \
+            (ctype.startswith("text/") or "json" in ctype or "javascript" in ctype or "svg" in ctype)
+        if gz:
+            body = gzip.compress(body, 6)
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        if etag:
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+        else:
+            self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, "application/json; charset=utf-8", json.dumps(obj))
+
+    def _https(self):
+        """Behind `tailscale serve` HTTPS: forwarded proto, or a full MagicDNS name without a port (443)."""
+        h = self.headers.get("Host") or ""
+        return self.headers.get("X-Forwarded-Proto") == "https" or ("." in h and ":" not in h
+                                                                      and not re.match(r"^[\d.]+$", h))
+
+    def do_GET(self):
+        if not self._host_ok():
+            return Handler._send(self, 403, "text/plain", "bad host\n")
+        u = urlparse(self.path)
+        if u.path == "/login":
+            # chat apps can glue markdown (**) or punctuation onto a pasted link: keep only code characters
+            code = re.sub(r"[^A-Za-z0-9_-]", "", (parse_qs(u.query).get("c") or [""])[0])[:24]
+            if use_login_code(code):
+                # SameSite=Lax + a same-site page hop (not Strict + 303): a link opened from another app/site makes the
+                # redirect cross-site, and a Strict cookie would be held back. POSTs stay safe: they need the X-Dash
+                # header, which a cross-site page cannot send.
+                body = (b'<!doctype html><meta name="viewport" content="width=device-width">'
+                        b'<meta http-equiv="refresh" content="0;url=/"><p>Logged in. <a href="/">Open the dashboard</a></p>')
+                self.send_response(200)
+                self.send_header("Set-Cookie", "%s=%s; Path=/; HttpOnly;%s SameSite=Lax; Max-Age=31536000"
+                                 % (REMOTE_COOKIE, _remote_secret(), " Secure;" if self._https() else ""))
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return Handler._send(self, 403, "text/plain", "This login link is used or expired. Ask Claude for a new one.\n")
+        if not self._cookie_ok():
+            return Handler._send(self, 403, "text/plain", "Not logged in. Ask Claude for a login link.\n")
+        return Handler.do_GET(self)
+
+    def do_POST(self):
+        if not self._host_ok() or not self._cookie_ok():
+            return Handler._send(self, 403, "text/plain", "denied\n")
+        return Handler.do_POST(self)
+
+
+def start_remote():
+    if not remote_enabled():
+        return
+
+    def run():
+        while True:
+            ip = _tailscale_ip()
+            if ip:
+                try:
+                    _remote_secret()
+                    RemoteHandler.hosts = {ip} | _tailscale_names()
+                    srv = ThreadingHTTPServer((ip, PORT), RemoteHandler)
+                    print(time.strftime("%Y-%m-%d %H:%M:%S"), "Tailscale dashboard on http://%s:%d/ (login cookie)" % (ip, PORT), flush=True)
+                    srv.serve_forever()
+                except Exception as e:
+                    print(time.strftime("%Y-%m-%d %H:%M:%S"), "Tailscale listener:", str(e)[:120], flush=True)
+            time.sleep(60)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def login_link():
+    """A one-time login link for the Tailscale listener (15 min, single use), or an explanation why there is none."""
+    full = sorted(n for n in _tailscale_names() if "." in n)
+    ip = _tailscale_ip()
+    if not full and not ip:
+        return None, "Tailscale is not running on this machine (tailscale ip -4 gave nothing)"
+    base = ("https://" + full[0]) if full else "http://%s:%d" % (ip, PORT)
+    note = "" if remote_enabled() else " (the listener is OFF: set LAPTOP_DASH_REMOTE=1 for the dashboard and restart it)"
+    return "%s/login?c=%s" % (base, new_login_code()), note
+
+
 def main():
+    start_remote()
     threading.Thread(target=refresh_lease_status, daemon=True).start()
     updates.start_daily(log=lambda *a: print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True))
     pushsrv.start("laptop", _push_collect, _push_down,
@@ -1069,4 +1285,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--login-link" in _sys.argv:  # one-time login link for the Tailscale listener (15 min, single use)
+        link, note = login_link()
+        print(link + note if link else note)
+        _sys.exit(0 if link else 1)
     main()
