@@ -1361,9 +1361,13 @@ def worker_request(cfg, body, trust_context=False):
         taken |= _sch.reserved()
     except Exception:
         pass
-    name = time.strftime("ORDER-%H%M")
-    while name in taken:
-        name += "x"
+    try:  # never reuse a name an earlier worker left files under (core/order_names.py)
+        import order_names
+        name = order_names.pick(taken, os.path.join(cfg["bot_dir"], "orders"))
+    except Exception:
+        name = time.strftime("ORDER-%H%M")
+        while name in taken:
+            name += "x"
     cr = body.get("chat_reply")
     lab = clean_label(body.get("label"))
     req = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "name": name, "text": text,

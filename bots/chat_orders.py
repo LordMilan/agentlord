@@ -423,6 +423,21 @@ def reply_allowed(sender, space):
     return r.get("others_group", True)
 
 
+def fresh_name():
+    """A new Chat worker never takes the name of an earlier one that left files (core/order_names.py), so an old
+    worker's messages never show up in a new chat. Schedule home chats keep their name."""
+    taken = set(bridge.live_sessions()) | set(_sched_reserved())
+    try:
+        import order_names
+        return order_names.pick(taken, os.path.join(bridge.DIR, "orders"))
+    except Exception as e:
+        log("order_names failed:", e)
+        name = time.strftime("ORDER-%H%M")
+        while name in taken:
+            name += "x"
+        return name
+
+
 def handle(state, space, key, sender, text, thread):
     """key: the thread (spaces) or the DM space (DMs) that owns a worker; follow-ups go to it."""
     if not reply_allowed(sender, space):
@@ -474,9 +489,7 @@ def handle(state, space, key, sender, text, thread):
     if is_chitchat(text):
         log("chit-chat, no worker:", sender, repr(text[:60]))
         return
-    name = time.strftime("ORDER-%H%M")
-    while name in bridge.live_sessions() or name in _sched_reserved():  # schedule home chats keep their name
-        name += "x"
+    name = fresh_name()
     wcwd, wacct = workdir_for(sender, space, text)  # the person's project folder + Claude config folder (workdirs.json)
     acct = wacct or live_account(sender)
     if not acct:  # nothing is posted to the asker; the dashboard shows "Needs you: Claude is not logged in"
