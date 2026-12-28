@@ -55,6 +55,7 @@ import activity  # dashboard/activity.py: Activity panel shared with the laptop 
 import order_sync  # noqa: E402  core/order_sync.py: sync counters + on-demand fetch (2026-12-07)
 import perms  # noqa: E402  core/perms.py: teammate permission switches per org (2026-12-07)
 import lessons  # noqa: E402  core/lessons.py: self-learning knowledge base (2026-12-08)
+import pins  # noqa: E402  core/pins.py: pinned messages with titles
 import schedules  # noqa: E402  core/schedules.py: scheduled orders, Settings > Scheduled (2026-12-07)
 import pushsrv  # dashboard/pushsrv.py: Web Push for Needs you (2026-12-07)
 
@@ -1274,6 +1275,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(lessons.view())
             return
 
+        if path == "/api/pins":  # pinned messages (core/pins.py), this host's copy
+            if not ok:
+                self._deny()
+                return
+            self._json(pins.view())
+            return
+
         if path == "/api/groups":  # 2026-12-05: read only, this host's own view
             if not ok:
                 self._deny()
@@ -1608,6 +1616,14 @@ class Handler(BaseHTTPRequestHandler):
                 record("lessons", "%s %s: %s" % (body.get("op"), "ok" if ok2 else "FAILED " + msg, ((x or {}).get("text") or "")[:60]),
                        "dashboard")
                 self._json({"ok": ok2, "msg": msg, "lesson": x})
+                return
+            if action == "pin":  # pin / retitle / unpin a chat message, mirrored to the laptop (put / unpin by id)
+                ok2, msg, x, mb = pins.handle(body)
+                if ok2 and mb and not body.get("mirror"):
+                    threading.Thread(target=laptop_call, args=("/api/action", dict(mb, mirror=1)), daemon=True).start()
+                record("pins", "%s %s: %s" % (body.get("op"), "ok" if ok2 else "FAILED " + msg, (x or {}).get("id") or ""),
+                       "dashboard")
+                self._json({"ok": ok2, "msg": msg, "pin": x})
                 return
             if action == "seen_mark":  # 2026-12-07 ui2: chat list read state, mirrored to the laptop (best effort)
                 ok2, msg = activity.seen_mark(act_cfg(), body.get("items"))

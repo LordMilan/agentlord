@@ -65,6 +65,7 @@ import order_sync  # noqa: E402  core/order_sync.py: order + transcript sync cou
 import perms  # noqa: E402  core/perms.py: teammate permission switches per org (2026-12-07)
 import needed  # noqa: E402  core/needed.py: connectors / bots marked "Not needed" (grey, never red)
 import lessons  # noqa: E402  core/lessons.py: self-learning knowledge base (2026-12-08)
+import pins  # noqa: E402  core/pins.py: pinned messages with titles
 import pushsrv  # dashboard/pushsrv.py: Web Push for Needs you (2026-12-07)
 import schedules  # noqa: E402  core/schedules.py: scheduled orders, Settings > Scheduled (2026-12-07)
 import updates  # noqa: E402  core/updates.py: Settings > About > Updates (check, update with Claude, update now)
@@ -752,6 +753,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
                 return self._json(lessons.view())
+            if u.path == "/api/pins":  # pinned messages (core/pins.py), this host's copy, X-Dash
+                if self.headers.get("X-Dash") != "1":
+                    return self._send(403, "text/plain", "denied\n")
+                return self._json(pins.view())
             if u.path == "/api/update":  # Settings > About: cached update check; ?check=1 fetches now (X-Dash)
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")
@@ -1011,6 +1016,13 @@ class Handler(BaseHTTPRequestHandler):
                 record("lessons", "%s %s: %s" % (body.get("op"), "ok" if ok else "FAILED " + msg, ((x or {}).get("text") or "")[:60]),
                        "laptop dashboard")
                 return self._json({"ok": ok, "msg": msg, "lesson": x})
+            elif action == "pin":  # pin / retitle / unpin a chat message, mirrored to the phone (put / unpin by id)
+                ok, msg, x, mb = pins.handle(body)
+                if ok and mb and not body.get("mirror"):
+                    threading.Thread(target=phone_call, args=("/api/action", dict(mb, mirror=1)), daemon=True).start()
+                record("pins", "%s %s: %s" % (body.get("op"), "ok" if ok else "FAILED " + msg, (x or {}).get("id") or ""),
+                       "laptop dashboard")
+                return self._json({"ok": ok, "msg": msg, "pin": x})
             elif action == "seen_mark":  # 2026-12-07 ui2: chat list read state, mirrored to the phone (best effort)
                 ok, msg = activity.seen_mark(ACT_CFG, body.get("items"))
                 if ok and not body.get("mirror"):

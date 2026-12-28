@@ -10,6 +10,12 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Pinned messages: pin any chat message (the pin button in its name row on hover, or Pin message in the right-click /
+  long-press menu), give it a title (default: the start of the message), and see all pins on the new **Pinned** page
+  (rail + bottom bar, `#pinned`): newest first, inline title edit, search, Show all, Open chat (jumps to the message),
+  Copy, Unpin. A pin keeps a copy of the message (up to 20,000 characters) in `run/pins.json`, so it survives the chat
+  being trimmed or archived. With two hosts every change is mirrored to the other dashboard at once, and the file is
+  part of the lease handover. Restart the dashboard(s) to get it; no other update steps.
 - Fix (remote machine): every remote call now rides a shared, long-lived ssh master (two of them, calls alternate).
   ssh's own `ControlMaster=auto` silently opened a brand new connection whenever the master was busy or full (sshd
   allows 10 channels per connection), which with the **aws-ssm** method meant a new SSM session per poll round:
