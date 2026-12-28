@@ -561,7 +561,10 @@ def to_files(st, ask_id, a, files):
 
 
 def _norm(t):
-    return re.sub(r"\W+", " ", t or "").strip().lower()[:200]
+    # Teams shows a Markdown link as its label only; with the URL kept, a bot post with a link near the start read back
+    # as the owner's own typing, and the bot stayed quiet
+    t = re.sub(r"\[([^\]\n]*)\]\([^)\s]*\)", r"\1", t or "")
+    return re.sub(r"\W+", " ", t).strip().lower()[:200]
 
 
 def bot_said(st, text):
