@@ -864,8 +864,79 @@ _remote = {"ts": 0, "data": None, "ok_ts": 0}
 _remote_lock = threading.Lock()
 
 
+# Phone -> laptop over a slow link (e.g. a relayed VPN path): a fresh ssh per call costs seconds of handshake. Keep ONE
+# `ssh -N -L <TUNNEL_PORT>:127.0.0.1:8899 laptop` open and send plain HTTP (gzip) through it. The per-call ssh below
+# stays as the fallback. LAPTOP_TUNNEL=0 turns the tunnel off; LAPTOP_TUNNEL_PORT picks the local port.
+TUNNEL_PORT = int(os.environ.get("LAPTOP_TUNNEL_PORT", "18899"))
+_tun = {"proc": None, "last_try": 0.0}
+_tun_lock = threading.Lock()
+
+
+def _tunnel_up():
+    """True when the local tunnel port answers; otherwise (re)start the tunnel in the background (max 1 try / 30 s)."""
+    import socket
+    try:
+        socket.create_connection(("127.0.0.1", TUNNEL_PORT), 0.5).close()
+        return True
+    except OSError:
+        pass
+    with _tun_lock:
+        p = _tun["proc"]
+        if (p is None or p.poll() is not None) and time.time() - _tun["last_try"] > 30:
+            _tun["last_try"] = time.time()
+            try:
+                _tun["proc"] = subprocess.Popen(
+                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes",
+                     "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3", "-N",
+                     "-L", "127.0.0.1:%d:127.0.0.1:8899" % TUNNEL_PORT, "laptop"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True)
+            except Exception:
+                pass
+    return False
+
+
+def _tunnel_call(path, body, timeout=20):
+    """(obj, error, sent). sent=False means the request never reached the laptop, so the ssh fallback is safe."""
+    import urllib.request
+    import urllib.error
+    hdr = {"X-Dash": "1", "Accept-Encoding": "gzip"}
+    data = None
+    if body is not None:
+        hdr["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    req = urllib.request.Request("http://127.0.0.1:%d%s" % (TUNNEL_PORT, path), data=data, headers=hdr,
+                                 method="POST" if body is not None else "GET")
+    try:
+        r = urllib.request.urlopen(req, timeout=min(timeout, 15))
+    except urllib.error.HTTPError as e:
+        r = e
+    except urllib.error.URLError as e:
+        refused = isinstance(getattr(e, "reason", None), (ConnectionRefusedError, ConnectionResetError))
+        return None, "tunnel: %s" % str(e)[:120], not refused
+    except Exception as e:
+        return None, "tunnel: %s" % str(e)[:120], True
+    try:
+        raw = r.read()
+        if (r.headers.get("Content-Encoding") or "") == "gzip":
+            raw = gzip.decompress(raw)
+        out = raw.decode("utf-8", "replace")
+    except Exception as e:
+        return None, "tunnel read: %s" % str(e)[:120], True
+    if not out.strip():
+        return None, "tunnel: empty reply", True
+    try:
+        return json.loads(out), None, True
+    except ValueError:
+        return None, "bad reply: " + out[:120], True
+
+
 def laptop_call(path, body=None):
     """GET (body None) or POST /api/action on the laptop dashboard. Returns (obj, error)."""
+    if os.environ.get("LAPTOP_TUNNEL", "1") != "0" and _tunnel_up():
+        obj, err, sent = _tunnel_call(path, body)
+        if obj is not None or (sent and body is not None):
+            return obj, err  # a POST that reached the laptop is never repeated over ssh
     url = shlex.quote("http://127.0.0.1:8899" + path)
     if body is None:
         rcmd = "curl -s -m 15 -H X-Dash:1 " + url + " | gzip -c"

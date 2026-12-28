@@ -673,7 +673,23 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _json(self, obj, code=200):
-        self._send(code, "application/json; charset=utf-8", json.dumps(obj))
+        body = json.dumps(obj).encode("utf-8")
+        # gzip big JSON for clients that ask (the phone's tunnel over a slow link: the activity list shrinks ~4x)
+        if len(body) > 2048 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            body = gzip.compress(body, 5)
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+            return
+        self._send(code, "application/json; charset=utf-8", body)
 
     def do_GET(self):
         if not self._host_ok():
