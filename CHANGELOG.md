@@ -10,6 +10,26 @@ under **Update steps** of that version, as plain commands. "Update / install wit
 
 ## Unreleased
 
+- Chat media: a worker can show more than pictures with `![caption](/shots/<file>)` on its own line. Audio
+  (mp3, wav, ogg, opus, m4a, aac, flac) gets a player + Download, video (mp4, m4v, mov, webm) a player + Download /
+  Open, a `.json` file a collapsible, pretty-printed viewer. A bare `/shots/<file>.mp3` or `.mp4` path anywhere in
+  the text (e.g. a list item) becomes an inline player. `/shots/` on both dashboards now serves these types through
+  the new `dashboard/media.py`, with HTTP Range (206) answers so players can seek on phones; a cross-host copy of a
+  video waits up to 15 min instead of 60 s.
+- JSON code blocks: any code block whose content is valid JSON (or tagged `json`) is shown pretty-printed and
+  coloured, with an Original / Formatted toggle; Copy always copies the exact original text.
+- Fix: a chat refresh no longer resets a playing audio or video to 0:00. The refresh waits while a player plays (or
+  is fullscreen), and a started, paused player keeps its position.
+- Photos open in an in-app viewer instead of leaving the page (in the installed phone app, back used to quit the
+  app). Back, Esc, x or a tap outside closes it and stays in the chat; Download and full-size buttons are kept.
+- Chat media view: chat menu > **Media, files and links** opens a full-screen page built from the whole transcript
+  (a person view = all its tasks), with tabs Media (photos + videos by day, newest first), Audio, Files and Links.
+  Tapping a photo or video opens the viewer, which now also plays videos and steps through the list (< > buttons,
+  arrow keys, swipe, "n / N" counter). Back closes the viewer, then the media page.
+- Multiview: up to four separate multiviews, each with its own panes and layout (numbered buttons in the multiview
+  bar, + adds the next one, Ctrl + Alt + 1..4 switches). View 1 keeps the existing saved panes.
+  Restart the dashboard(s) to get all of the above; no other update steps.
+
 - Pinned messages: pin any chat message (the pin button in its name row on hover, or Pin message in the right-click /
   long-press menu), give it a title (default: the start of the message), and see all pins on the new **Pinned** page
   (rail + bottom bar, `#pinned`): newest first, inline title edit, search, Show all, Open chat (jumps to the message),
