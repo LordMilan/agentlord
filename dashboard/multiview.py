@@ -21,6 +21,7 @@ HTML = r"""
 <section class="mvw" id="mv" aria-label="Multiview">
   <header class="mv-bar">
     <span class="mv-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="1.5" y="2" width="5.6" height="5.6" rx="1"/><rect x="8.9" y="2" width="5.6" height="5.6" rx="1"/><rect x="1.5" y="9.4" width="5.6" height="5.6" rx="1"/><rect x="8.9" y="9.4" width="5.6" height="5.6" rx="1"/></svg></span><h1 class="mv-t">Multiview</h1><span class="mv-n" id="mvN"></span>
+    <div class="mv-boards" id="mvBoards" role="tablist" aria-label="Multiviews"></div>
     <div class="mv-tabs" id="mvTabs" role="tablist" aria-label="Panes"></div>
     <span class="sp"></span>
     <div class="mv-lay" id="mvLay" role="radiogroup" aria-label="Layout">
@@ -78,6 +79,7 @@ body.mvx .cl,body.mvx .cvp,body.mvx .chp{visibility:hidden!important}  /* kept l
 .mv-bb:disabled{opacity:.4;cursor:not-allowed}
 .mv-bb[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-weak)}
 .mv-bb svg{width:13px;height:13px}
+.mv-boards{display:inline-flex;gap:3px;margin:0 6px 0 2px}.mv-bd{min-width:22px;height:22px;padding:0 6px;border:1px solid var(--border);border-radius:5px;background:transparent;color:var(--muted);font:600 11px/1 inherit;cursor:pointer}.mv-bd.on{background:var(--accent,#2f6feb);border-color:var(--accent,#2f6feb);color:#fff}.mv-bd.add{border-style:dashed}
 .mv-lay{display:inline-flex;border:1px solid var(--border);border-radius:5px;overflow:hidden;height:22px}
 .mv-lay button{display:grid;place-items:center;width:24px;border:0;background:none;color:var(--faint);font:700 10.5px/1 var(--mono);cursor:pointer;padding:0}
 .mv-lay button+button{border-left:1px solid var(--border)}
@@ -304,11 +306,25 @@ body.pane .tk-go{font-size:15px;line-height:1}
 
 JS = r"""
 /* ===== multiview (2026-12-07): parent side; see dashboard/multiview.py ===== */
-const MV={panes:[],active:'',seq:0,prev:'chats',rep:'',rows:[],layout:'auto',max:'',wide:false}, MV_KEY='mvPanes1';
-function mvLoad(){try{const j=JSON.parse(localStorage.getItem(MV_KEY)||'{}');
+const MV={panes:[],active:'',seq:0,prev:'chats',rep:'',rows:[],layout:'auto',max:'',wide:false,board:1}, MV_KEY='mvPanes1', MV_BOARDS=4;
+/* 2026-12-29: up to 4 separate multiviews, each with its own panes + layout (another set of tasks one tap away).
+   View 1 keeps the old key; view N uses 'mvPanes1:N'. Ctrl + Alt + 1..4 switches. */
+function mvStoreKey(b){b=b||MV.board;return b===1?MV_KEY:MV_KEY+':'+b;}
+function mvPid(){return (MV.board===1?'p':'b'+MV.board+'p')+(++MV.seq);}
+function mvBoardCount(b){try{return ((JSON.parse(localStorage.getItem(mvStoreKey(b))||'{}').panes)||[]).length;}catch(e){return 0;}}
+function mvBoardsRender(){const el=$('mvBoards');if(!el)return;let top=2;for(let b=3;b<=MV_BOARDS;b++)if(mvBoardCount(b)||MV.board>=b)top=b;
+  let h='';for(let b=1;b<=top;b++){const n=b===MV.board?MV.panes.length:mvBoardCount(b);
+    h+='<button class="mv-bd'+(b===MV.board?' on':'')+'" role="tab" aria-selected="'+(b===MV.board)+'" data-b="'+b+'" title="Multiview '+b+(n?' ('+n+' pane'+(n>1?'s':'')+')':' (empty)')+' \u00b7 Ctrl + Alt + '+b+'">'+b+'</button>';}
+  if(top<MV_BOARDS)h+='<button class="mv-bd add" data-b="'+(top+1)+'" title="Another multiview">+</button>';
+  el.innerHTML=h;}
+function mvBoard(b){b=Math.max(1,Math.min(MV_BOARDS,+b||1));if(b===MV.board)return;mvSave();
+  $('mvGrid').querySelectorAll('.mv-pane').forEach(e=>e.remove());MV.max='';MV.board=b;
+  try{localStorage.setItem('mvBoard',String(b));}catch(e){}
+  MV.panes=[];MV.active='';MV.seq=0;mvLoad();mvRender();toast('Multiview '+b+(MV.panes.length?'':': empty, add chats with + add'));}
+function mvLoad(){try{const j=JSON.parse(localStorage.getItem(mvStoreKey())||'{}');
   MV.panes=(j.panes||[]).filter(p=>p&&p.id&&p.name).slice(0,6);MV.active=j.active||'';MV.seq=+j.seq||MV.panes.length;
   MV.layout=['auto','cols','rows','main','grid'].includes(j.layout)?j.layout:'auto';MV.wide=!!j.wide;}catch(e){}}
-function mvSave(){try{localStorage.setItem(MV_KEY,JSON.stringify({panes:MV.panes,active:MV.active,seq:MV.seq,layout:MV.layout,wide:MV.wide}));}catch(e){}}
+function mvSave(){try{localStorage.setItem(mvStoreKey(),JSON.stringify({panes:MV.panes,active:MV.active,seq:MV.seq,layout:MV.layout,wide:MV.wide}));}catch(e){}}
 function mvMax(){return narrow.matches||innerWidth>=1800?6:4;}
 function mvSrc(p){if(p.name==='__new')return '/?pane='+encodeURIComponent(p.id)+(T?'&t='+encodeURIComponent(T):'')+'#new';
   return '/?pane='+encodeURIComponent(p.id)+(T?'&t='+encodeURIComponent(T):'')+'#chats/chat/'+encodeURIComponent(p.name)+(p.host?'@'+p.host:'');}
@@ -339,6 +355,7 @@ function mvRender(){
   $('mvAddBtn').disabled=n>=mvMax();
   $('mvTabs').innerHTML=MV.panes.map(p=>'<button class="mv-tab'+(p.id===MV.active?' on':'')+'" role="tab" aria-selected="'+(p.id===MV.active)+'" data-id="'+esc(p.id)+'"><span>'+esc(p.label||p.name)+
     '</span><i data-x="'+esc(p.id)+'" role="button" aria-label="Close pane">&times;</i></button>').join('');
+  try{mvBoardsRender();}catch(e){}
 }
 /* dense: the grid always fills the whole area. auto = 1-2 side by side, 3 = one large + two stacked (three columns on a
    wide screen), 4+ = two rows where a short row's panes stretch (5 = 3 + 2). The picker forces columns / rows / 1+rest / grid. */
@@ -405,7 +422,7 @@ function mvNewPane(){
   if(!mvOn){mvToggle();setTimeout(mvNewPane,80);return;}
   mvPickClose();
   if(MV.panes.length>=mvMax()){toast('All '+mvMax()+' panes are in use: close one first (Alt + -)');return;}
-  const p={id:'p'+(++MV.seq),name:'__new',host:'',label:'New task'}; MV.panes.push(p); MV.active=p.id; mvSave(); mvRender();
+  const p={id:mvPid(),name:'__new',host:'',label:'New task'}; MV.panes.push(p); MV.active=p.id; mvSave(); mvRender();
   setTimeout(()=>{const w=mvWin(p.id);try{w.focus();w.document.getElementById('ntText').focus();}catch(e){}},700);
 }
 window.mvSetPane=a=>{const p=MV.panes.find(x=>x.id===a.id); if(!p)return; p.name=a.name; p.host=a.host||''; p.label=a.label||a.name; mvSave();
@@ -419,7 +436,7 @@ function mvPickKeys(e){
 function mvAdd(r){
   const dup=MV.panes.find(p=>p.name===r.name&&(p.host||'')===(r.host||''));
   if(dup){MV.active=dup.id;mvSave();mvRender();toast('Already open: '+(dup.label||dup.name));return;}
-  const p={id:'p'+(++MV.seq),name:r.name,host:r.host||'',label:r.label||r.name}, i=MV.rep?MV.panes.findIndex(x=>x.id===MV.rep):-1;
+  const p={id:mvPid(),name:r.name,host:r.host||'',label:r.label||r.name}, i=MV.rep?MV.panes.findIndex(x=>x.id===MV.rep):-1;
   if(i>=0)MV.panes[i]=p; else{if(MV.panes.length>=mvMax())return;MV.panes.push(p);}
   MV.active=p.id; mvSave(); mvRender();
 }
@@ -430,9 +447,9 @@ function mvShow(on){
   mvOn=on; document.body.classList.toggle('mvx',on);
   $('mvBtn').classList.toggle('mvon',on); ['mvBtn','mvBtn2'].forEach(i=>$(i).setAttribute('aria-pressed',String(on)));
   if(on){
-    if(!MV.panes.length&&!MV.seq&&CH.name&&(!$('chp').hidden||CH.parked)){  // first time: start with the chat that is open
+    if(MV.board===1&&!MV.panes.length&&!MV.seq&&CH.name&&(!$('chp').hidden||CH.parked)){  // first time: start with the chat that is open
       const per=CH.mode==='person'?CH.person:(CH.back&&CH.back.person)||null;
-      MV.panes.push(per?{id:'p'+(++MV.seq),name:'person:'+per.name,host:'',label:per.name}:{id:'p'+(++MV.seq),name:CH.name,host:CH.host||'',label:chLabel()||CH.name});
+      MV.panes.push(per?{id:mvPid(),name:'person:'+per.name,host:'',label:per.name}:{id:mvPid(),name:CH.name,host:CH.host||'',label:chLabel()||CH.name});
       MV.active=MV.panes[0].id; mvSave();}
     mvRender(); mvWakeAll(); if(!MV.panes.length)mvPick('');
   }else{mvPickClose(); if(CH.name&&!$('chp').hidden)chPoll(false);}
@@ -443,7 +460,10 @@ function mvToggle(){
   if(sec==='chats'&&CH.name&&!$('chp').hidden)try{history.replaceState(history.state,'','#chats/chat/'+encodeURIComponent(CH.name)+(CH.host?'@'+CH.host:''));}catch(e){}
 }
 if(!PANE){
+  try{MV.board=Math.max(1,Math.min(MV_BOARDS,+localStorage.getItem('mvBoard')||1));}catch(e){}
   mvLoad();
+  $('mvBoards').addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(b)mvBoard(b.dataset.b);});
+  addEventListener('keydown',e=>{if(mvOn&&e.ctrlKey&&e.altKey&&/^Digit[1-4]$/.test(e.code)){e.preventDefault();mvBoard(+e.code.slice(5));}});
   $('mvBtn').onclick=mvToggle; $('mvBtn2').onclick=mvToggle; $('mvExit').onclick=mvToggle;
   document.body.appendChild($('mvPick'));  // 2026-12-08: the chat list must show on every page (Ctrl + K), not only inside multiview
   $('mvAddBtn').onclick=()=>mvPick(''); $('mvNewBtn').onclick=mvNewPane; $('mvPkX').onclick=mvPickClose;
