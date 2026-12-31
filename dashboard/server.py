@@ -1211,13 +1211,15 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 self._deny()
                 return
-            if not re.fullmatch(r"[A-Za-z0-9._-]+\.(jpg|jpeg|png)", f):
+            import media  # 2026-12-29: also audio, video and JSON (dashboard/media.py)
+            if not media.ok_name(f):
                 self._send(404, "text/plain", b"not found\n")
                 return
             if not os.path.isfile(fp):  # a laptop worker's screenshot: fetch it once over ssh and keep a copy
                 try:
                     r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "laptop",
-                                        "cat " + LAPTOP_REPO + "/orders/shots/" + f], capture_output=True, timeout=60)
+                                        "cat " + LAPTOP_REPO + "/orders/shots/" + f], capture_output=True,
+                                       timeout=media.fetch_timeout(f))
                     if r.returncode == 0 and r.stdout:
                         os.makedirs(os.path.dirname(fp), exist_ok=True)
                         open(fp, "wb").write(r.stdout)
@@ -1226,7 +1228,7 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.isfile(fp):
                 self._send(404, "text/plain", b"not found\n")
                 return
-            self._send(200, "image/png" if f.endswith(".png") else "image/jpeg", open(fp, "rb").read())
+            media.respond(self, fp, f)
             return
 
         if path == "/api/schedules":  # 2026-12-07: scheduled orders (core/schedules.py)

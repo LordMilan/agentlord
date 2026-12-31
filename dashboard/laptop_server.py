@@ -712,13 +712,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path.startswith("/shots/"):  # 2026-12-07: screenshots a worker shows in its chat (orders/shots/)
                 f = u.path[len("/shots/"):]
                 fp = os.path.join(BOT_DIR, "orders", "shots", f)
-                if not re.fullmatch(r"[A-Za-z0-9._-]+\.(jpg|jpeg|png)", f):
+                import media  # 2026-12-29: also audio, video and JSON (dashboard/media.py)
+                if not media.ok_name(f):
                     return self._send(404, "text/plain", "not found\n")
                 if not os.path.isfile(fp):  # a phone worker's screenshot: fetch it once over ssh and keep a copy
                     try:
                         pp = _phone_peer()
                         r = subprocess.run(pp["argv"] + ["cat %s/orders/shots/%s" % (pp["dir"], f)],
-                                           capture_output=True, timeout=60)
+                                           capture_output=True, timeout=media.fetch_timeout(f))
                         if r.returncode == 0 and r.stdout:
                             os.makedirs(os.path.dirname(fp), exist_ok=True)
                             open(fp, "wb").write(r.stdout)
@@ -726,7 +727,7 @@ class Handler(BaseHTTPRequestHandler):
                         pass
                 if not os.path.isfile(fp):
                     return self._send(404, "text/plain", "not found\n")
-                return self._send(200, "image/png" if f.endswith(".png") else "image/jpeg", open(fp, "rb").read())
+                return media.respond(self, fp, f, {"X-Frame-Options": "SAMEORIGIN"})
             if u.path == "/api/schedules":  # 2026-12-07: scheduled orders (core/schedules.py), X-Dash
                 if self.headers.get("X-Dash") != "1":
                     return self._send(403, "text/plain", "denied\n")

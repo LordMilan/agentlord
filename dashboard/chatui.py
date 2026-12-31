@@ -491,6 +491,10 @@ function mdInline(s){
   s=s.replace(/`([^`\n]+)`/g,(m,c)=>K('<code>'+c+'</code>'));
   s=s.replace(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g,(m,t,u)=>K('<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+t+'</a>'));
   s=s.replace(/\bhttps?:\/\/[^\s<>()"']+[^\s<>()"'.,;:!?]/g,u=>K('<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+u+'</a>'));
+  /* 2026-12-29: a /shots/<file>.mp3 or .mp4 path anywhere in the text (e.g. a list item) becomes an inline player */
+  s=s.replace(/!?\[([^\]\n]{0,200})\]\((\/shots\/[A-Za-z0-9._-]+\.(?:mp3|wav|ogg|oga|opus|m4a|aac|flac|webm|mp4|m4v|mov))\)|\(?(\/shots\/[A-Za-z0-9._-]+\.(?:mp3|wav|ogg|oga|opus|m4a|aac|flac|webm|mp4|m4v|mov))\b\)?/gi,(m,t,u1,u2)=>{
+    const p=u1||u2, u=(typeof api==='function'?api(p):p);
+    return (t?t+' ':'')+K(/\.(mp4|m4v|mov|webm)$/i.test(p)?'<video class="md-vin" controls playsinline preload="metadata" src="'+u+'"></video>':'<audio class="md-ain" controls preload="none" src="'+u+'"></audio>');});
   s=s.replace(/(^|[\s(])((?:~|\/)(?:[\w.@+-]+\/)+[\w.@+-]*)/g,(m,p,f)=>p+K('<span class="path">'+f+'</span>'));
   s=s.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g,'$1<i>$2</i>');
   return s.replace(/\u0000(\d+)\u0000/g,(m,i)=>keep[+i]);
@@ -502,8 +506,11 @@ function md(text){
     const l=L[i];
     if(/^\s*```\s*mermaid\s*$/i.test(l)){flush();const b=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;
       h+=mmdBlock(b.join('\n'));continue;}  /* mermaid blocks render as flow diagrams */
-    if(/^\s*```/.test(l)){flush();const b=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;
-      h+='<div class="md-cb"><button type="button" class="md-copy" data-copy="pre" title="Copy">Copy</button><pre>'+b.join('\n')+'</pre></div>';continue;}
+    if(/^\s*```/.test(l)){const isj=/^\s*```\s*json\s*$/i.test(l);flush();const b=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;
+      const bt=b.join('\n'), looks=isj||/^\s*[\[{][\s\S]*[\]}]\s*$/.test(bt);
+      if(looks&&jsonOk(bt)){  /* 2026-12-29: any block that is valid JSON shows formatted; Copy keeps the exact original */
+        h+='<div class="md-cb"><span class="md-cbb"><button type="button" class="md-jt" title="Switch between formatted and original">Original</button><button type="button" class="md-copy" data-copy="pre" title="Copy the original text">Copy</button></span><pre class="json-raw" hidden>'+bt+'</pre><pre class="json">'+jsonHtml(bt,true)+'</pre></div>';continue;}
+      h+='<div class="md-cb"><button type="button" class="md-copy" data-copy="pre" title="Copy">Copy</button><pre'+(isj?' class="json"':'')+'>'+(isj?jsonHtml(bt,true):bt)+'</pre></div>';continue;}
     if(/^\s*\|.*\|\s*$/.test(l)){flush();const b=[];while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i]))b.push(L[i++].trim());
       // 2026-12-08: real table + copy buttons (Chat-ready text, or tab-separated for Sheets)
       const rows=b.filter(x=>!/^\|[\s:|-]+\|$/.test(x)).map(x=>x.replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim()));
@@ -515,14 +522,41 @@ function md(text){
       while(i<L.length&&/^\s*([-*•]|\d+[.)])\s+/.test(L[i])){let it=L[i++].replace(/^\s*([-*•]|\d+[.)])\s+/,'');
         while(i<L.length&&/^\s{2,}\S/.test(L[i])&&!/^\s*([-*•]|\d+[.)])\s+/.test(L[i]))it+=' '+L[i++].trim();b.push(it);}
       h+=(ord?'<ol>':'<ul>')+b.map(x=>'<li>'+mdInline(x)+'</li>').join('')+(ord?'</ol>':'</ul>');continue;}
-    {const im=l.match(/^\s*!\[([^\]]*)\]\((\/shots\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png))\)\s*$/);  /* 2026-12-07: worker screenshots */
-     if(im){flush();const src=(typeof api==='function'?api(im[2]):im[2]);h+='<figure class="md-shot"><a href="'+src+'" target="_blank" rel="noopener"><img src="'+src+'" alt="'+im[1]+'" loading="lazy" style="max-width:min(100%,360px);border-radius:10px;border:1px solid var(--line,#333);display:block"></a>'+(im[1]?'<figcaption class="small">'+im[1]+'</figcaption>':'')+'</figure>';i++;continue;}}
+    {const im=l.match(/^\s*!\[([^\]]*)\]\((\/shots\/[A-Za-z0-9._-]+\.(jpg|jpeg|png|gif|webp|mp3|wav|ogg|oga|opus|m4a|aac|flac|webm|mp4|m4v|mov|json))\)\s*$/i);  /* 2026-12-07: worker screenshots; 2026-12-29: audio, video, JSON */
+     if(im){flush();const src=(typeof api==='function'?api(im[2]):im[2]), ext=im[3].toLowerCase(), cap=im[1], nm=im[2].split('/').pop();
+       if(/^(mp4|m4v|mov|webm)$/.test(ext))
+         h+='<figure class="md-video"><video controls playsinline preload="metadata" src="'+src+'"></video><figcaption class="small">'+(cap?cap+' &middot; ':'')+'<a href="'+src+'" download="'+nm+'">Download</a> &middot; <a href="'+src+'" target="_blank" rel="noopener">Open</a></figcaption></figure>';
+       else if(/^(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/.test(ext))
+         h+='<figure class="md-audio"><audio controls preload="metadata" src="'+src+'"></audio><figcaption class="small">'+(cap?cap+' &middot; ':'')+'<a href="'+src+'" download="'+nm+'">Download</a></figcaption></figure>';
+       else if(ext==='json')
+         h+='<details class="md-json" data-src="'+src+'"><summary>'+(cap||nm)+' <span class="small">(JSON)</span></summary><div class="md-cb"><button type="button" class="md-copy" data-copy="pre" title="Copy">Copy</button><pre class="json">Loading&hellip;</pre></div><div class="small"><a href="'+src+'" target="_blank" rel="noopener">Open raw</a></div></details>';
+       else
+         h+='<figure class="md-shot"><a href="'+src+'" target="_blank" rel="noopener"><img src="'+src+'" alt="'+cap+'" loading="lazy" style="max-width:min(100%,360px);border-radius:10px;border:1px solid var(--line,#333);display:block"></a>'+(cap?'<figcaption class="small">'+cap+'</figcaption>':'')+'</figure>';
+       i++;continue;}}
     if(/^\s*#{1,6}\s+/.test(l)){flush();h+='<h5>'+mdInline(l.replace(/^\s*#{1,6}\s+/,''))+'</h5>';i++;continue;}
     if(!l.trim()){flush();i++;continue;}
     para.push(l);i++;
   }
   flush(); return h;
 }
+/* 2026-12-29: JSON pretty-printed + coloured. `escaped`: text arrives HTML-escaped. */
+function jsonHtml(t,escaped){
+  let raw=escaped?t.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&'):t, out=raw;
+  try{out=JSON.stringify(JSON.parse(raw),null,2);}catch(e){}
+  const e=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return e(out).replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,(m,str,col,kw,num)=>
+    str?(col?'<span class="j-k">'+str+'</span>'+col:'<span class="j-s">'+str+'</span>'):kw?'<span class="j-b">'+kw+'</span>':'<span class="j-n">'+num+'</span>');
+}
+function jsonOk(t){try{JSON.parse(t.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&'));return true;}catch(e){return false;}}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('.md-jt');if(!b)return;ev.preventDefault();ev.stopPropagation();
+  const box=b.closest('.md-cb'),r=box.querySelector('pre.json-raw'),f=box.querySelector('pre.json'),toRaw=r.hidden;
+  r.hidden=!toRaw;f.hidden=toRaw;b.textContent=toRaw?'Formatted':'Original';},true);
+document.addEventListener('toggle',async ev=>{const d=ev.target;
+  if(!d||!d.classList||!d.classList.contains('md-json')||!d.open||d.dataset.done)return;d.dataset.done='1';
+  const pre=d.querySelector('pre');
+  try{const r=await fetch(d.dataset.src,{headers:{'X-Dash':'1'}});if(!r.ok)throw new Error('HTTP '+r.status);
+    const t=await r.text();pre.innerHTML=t.length>2e6?jsonHtml(t.slice(0,2e6)+'\n... (cut, open raw for the rest)',false):jsonHtml(t,false);}
+  catch(e){pre.textContent='Could not load: '+e.message;delete d.dataset.done;}},true);
 /* ```mermaid blocks render as diagrams.
    Source arrives HTML-escaped (md escapes first). Rendered SVGs are cached by source, so the chat's re-renders
    reuse them without flicker; mermaid.js (vendored, /vendor/mermaid.min.js) loads only when a diagram appears. */
@@ -570,7 +604,7 @@ function mdCopyText(t){
 document.addEventListener('click',async ev=>{
   const b=ev.target.closest&&ev.target.closest('.md-copy'); if(!b)return; ev.preventDefault(); ev.stopPropagation();
   let t='';
-  if(b.dataset.copy==='pre'){const pr=(b.closest('.md-cb,.md-mmd')||b.parentNode).querySelector('pre');t=pr.hidden?pr.textContent:pr.innerText;}
+  if(b.dataset.copy==='pre'){const box=(b.closest('.md-cb,.md-mmd')||b.parentNode), raw=box.querySelector('pre.json-raw'), pr=raw||box.querySelector('pre');t=pr.hidden||raw?pr.textContent:pr.innerText;}
   else{const rows=[...b.closest('.md-tbl').querySelectorAll('tr')].map(tr=>[...tr.children].map(c=>c.innerText.trim()));
     if(b.dataset.copy==='tsv')t=rows.map(r=>r.join('\t')).join('\n');
     else{const w=[];rows.forEach(r=>r.forEach((c,j)=>w[j]=Math.max(w[j]||0,c.length)));
@@ -593,6 +627,17 @@ document.addEventListener('click',async ev=>{
 .md-cb>.md-copy{position:absolute;top:4px;right:4px;z-index:1}
 .md-copy{font:600 11px/1 inherit;padding:4px 8px;border-radius:6px;border:1px solid var(--line,#2a3340);background:var(--bg2,rgba(127,127,127,.12));color:inherit;cursor:pointer;opacity:.85}
 .md-copy:hover{opacity:1}.md-copy.ok{color:#3fb950;border-color:#3fb950}
+.md-cbb{position:absolute;top:4px;right:4px;z-index:1;display:flex;gap:4px}
+.md-jt{font:600 11px/1 inherit;padding:4px 8px;border-radius:6px;border:1px solid var(--line,#2a3340);background:var(--bg2,rgba(127,127,127,.12));color:inherit;cursor:pointer}
+pre.json-raw{white-space:pre-wrap;overflow-wrap:anywhere}
+.md-audio{margin:6px 0}.md-audio audio{width:min(100%,420px);display:block}
+.md-video{margin:6px 0}.md-video video,.md-vin{display:block;max-width:min(100%,480px);max-height:70vh;border-radius:10px;background:#000;margin:4px 0}
+.md-ain{display:block;width:min(100%,360px);height:36px;margin:4px 0}
+.lb-ov{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;flex-direction:column}.lb-bar{display:flex;justify-content:flex-end;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px}.lb-a,.lb-x{color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:50%;width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;text-decoration:none;cursor:pointer}.lb-wrap{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;touch-action:pinch-zoom pan-x pan-y;position:relative}.lb-wrap img{max-width:100%;max-height:100%;object-fit:contain}.lb-wrap video{max-width:100%;max-height:100%;background:#000}.lb-cap{color:#ddd;text-align:center;padding:8px 12px calc(10px + env(safe-area-inset-bottom));font-size:14px}body.lb-open{overflow:hidden}.lb-n{color:#ddd;margin-right:auto;align-self:center;font-size:14px}.lb-nv{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:64px;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font-size:34px;cursor:pointer}.lb-pv{left:6px}.lb-nx{right:6px}
+.gal-ov{position:fixed;inset:0;z-index:9990;background:var(--bg,#fff);color:var(--text,inherit);display:flex;flex-direction:column}.gal-hd{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--border,#ddd)}.gal-x{border:0;background:none;font-size:24px;width:40px;height:40px;cursor:pointer;color:inherit}.gal-t{display:flex;flex-direction:column;min-width:0}.gal-t b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gal-tabs{display:flex;border-bottom:1px solid var(--border,#ddd)}.gal-tabs button{flex:1;border:0;background:none;padding:11px 4px;cursor:pointer;color:inherit;font:inherit;border-bottom:2px solid transparent}.gal-tabs button[aria-selected="true"]{border-bottom-color:var(--accent,#0a7);font-weight:600}.gal-tabs span{opacity:.6;font-size:.85em}.gal-b{flex:1;overflow:auto;padding:0 2px calc(12px + env(safe-area-inset-bottom))}.gal-day{padding:12px 10px 6px;font-size:13px;opacity:.7}.gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:2px}.gal-c{position:relative;aspect-ratio:1;border:0;padding:0;background:#222;cursor:pointer;overflow:hidden}.gal-c img,.gal-c video{width:100%;height:100%;object-fit:cover;display:block}.gal-play{position:absolute;inset:auto auto 6px 6px;color:#fff;font-size:14px;text-shadow:0 1px 3px #000}.gal-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border,#eee);text-decoration:none;color:inherit;flex-wrap:wrap}.gal-row audio{width:100%;max-width:420px}.gal-rn{flex:1;min-width:0;overflow-wrap:anywhere}.gal-ext{min-width:46px;padding:8px 4px;border-radius:8px;background:var(--accent,#0a7);color:#fff;font-size:11px;font-weight:700;text-align:center}.gal-l .gal-rn{color:var(--accent,#0a7)}
+.md-json{margin:6px 0;border:1px solid var(--line,#2a3340);border-radius:8px;padding:6px 8px}.md-json summary{cursor:pointer;font-weight:600}
+pre.json{max-height:420px;overflow:auto;white-space:pre}.j-k{color:#79c0ff}.j-s{color:#a5d6ff}.j-n{color:#f2cc60}.j-b{color:#ff7b72}
+@media (prefers-color-scheme:light){.j-k{color:#0550ae}.j-s{color:#0a3069}.j-n{color:#953800}.j-b{color:#cf222e}}
 `;document.head.appendChild(st);})();
 const TZO=TZ_OPT;
 function nptTime(t){return t?new Date(t*1000).toLocaleTimeString([],Object.assign({hour:'2-digit',minute:'2-digit',hourCycle:'h23'},TZO)):'';}
@@ -821,7 +866,102 @@ function chatClose(fromPop){
   try{history.replaceState(null,'','#'+(sec||'chats'));}catch(e){}
   CH.name=null; markSel(); if(lastAct)renderList(lastAct);
 }
+/* 2026-12-30: photos open in an in-app viewer; back (or tap / Esc / x) closes it and stays in the chat
+   (in the installed phone app, leaving for the image and pressing back quit the app).
+   2026-12-31: the viewer also plays videos and steps through a list (the chat's Media view): < > buttons, arrow keys, swipe. */
+let PHV=null, PHL=null;
+function lbIsVid(u){return /\.(mp4|m4v|mov|webm)(\?|#|$)/i.test(u||'');}
+function lbFill(src,cap){
+  const q=s=>String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'), nav=PHL&&PHL.list.length>1;
+  PHV.setAttribute('aria-label',cap||(lbIsVid(src)?'Video':'Photo'));
+  PHV.innerHTML='<div class="lb-bar">'+(nav?'<span class="lb-n">'+(PHL.i+1)+' / '+PHL.list.length+'</span>':'')+'<a class="lb-a" href="'+q(src)+'" download title="Download">\u2913</a><a class="lb-a" href="'+q(src)+'" target="_blank" rel="noopener" title="Open full size">\u2197</a><button type="button" class="lb-x" title="Close (Esc)" aria-label="Close">\u00d7</button></div>'+
+    '<div class="lb-wrap">'+(lbIsVid(src)?'<video src="'+q(src)+'" controls autoplay playsinline></video>':'<img src="'+q(src)+'" alt="'+q(cap)+'">')+
+    (nav?'<button type="button" class="lb-nv lb-pv" aria-label="Previous">\u2039</button><button type="button" class="lb-nv lb-nx" aria-label="Next">\u203a</button>':'')+'</div>'+
+    (cap?'<div class="lb-cap">'+q(cap)+'</div>':'');}
+function lbStep(d){if(!PHV||!PHL||PHL.list.length<2)return; PHL.i=(PHL.i+d+PHL.list.length)%PHL.list.length; const it=PHL.list[PHL.i]; lbFill(it.src,it.cap);}
+function lbOpen(src,cap,list,idx){
+  if(PHV)lbClose();
+  PHL=list&&list.length?{list,i:Math.max(0,idx||0)}:null;
+  PHV=document.createElement('div'); PHV.className='lb-ov'; PHV.setAttribute('role','dialog');
+  lbFill(src,cap);
+  document.body.appendChild(PHV); document.body.classList.add('lb-open');
+  PHV.addEventListener('click',e=>{if(e.target.closest('.lb-a'))return; if(e.target.closest('.lb-pv')){lbStep(-1);return;} if(e.target.closest('.lb-nx')){lbStep(1);return;}
+    if(e.target.closest('.lb-x')||!e.target.closest('img,video')){e.preventDefault();lbBack();}});
+  let sx=null,sy=0; PHV.addEventListener('touchstart',e=>{if(e.touches.length===1){sx=e.touches[0].clientX;sy=e.touches[0].clientY;}else sx=null;},{passive:true});
+  PHV.addEventListener('touchend',e=>{if(sx===null)return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;sx=null;
+    if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy)&&(!window.visualViewport||visualViewport.scale<=1.01))lbStep(dx<0?1:-1);},{passive:true});
+  try{history.pushState(Object.assign({},history.state||{},{lb:1}),'');}catch(e){}
+}
+function lbClose(){if(!PHV)return; PHV.remove(); PHV=null; PHL=null; if(!GAL)document.body.classList.remove('lb-open');}
+function lbBack(){if(!PHV)return; if(history.state&&history.state.lb)history.back(); else lbClose();}
+document.addEventListener('keydown',e=>{if(PHV){if(e.key==='Escape'){e.preventDefault();lbBack();}else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();lbStep(e.key==='ArrowLeft'?-1:1);}}
+  else if(GAL&&e.key==='Escape'){e.preventDefault();galBack();}},true);
+/* 2026-12-31: Media view of a chat (like a messenger app): chat menu "Media, files and links" -> full-screen page with
+   tabs Media (photos + videos grid, newest first), Audio, Files, Links. Read from the whole transcript (GET /api/chat
+   limit 3000; a person view = all its tasks): /shots/<file> paths and http(s) links. Tap a photo / video = the viewer,
+   stepping through all of them. */
+let GAL=null;
+const GAL_IMG=/^(png|jpe?g|gif|webp|bmp|svg)$/i, GAL_VID=/^(mp4|m4v|mov|webm)$/i, GAL_AUD=/^(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
+function galScan(items){
+  const seen=new Set(), out=[];
+  const add=(path,src,cap,x)=>{if(seen.has(src))return;seen.add(src);const nm=path.split('/').pop(), ext=(nm.split('.').pop()||'').toLowerCase();
+    out.push({src,nm,ext,cap:cap||'',t:x.t||0,who:x.party||'',kind:GAL_IMG.test(ext)?'img':GAL_VID.test(ext)?'vid':GAL_AUD.test(ext)?'aud':'file'});};
+  items.forEach(x=>{const tx=String(x.text||''); let m;
+    const r1=/(?:!?\[([^\]\n]{0,200})\]\()?(\/shots\/[A-Za-z0-9._-]+\.[A-Za-z0-9]{2,5})\b/g;
+    while((m=r1.exec(tx)))add(m[2],api(m[2]),m[1],x);
+    const r3=/\bhttps?:\/\/[^\s<>()"'`]+[^\s<>()"'`.,;:!?*_]/g;
+    while((m=r3.exec(tx))){const u=m[0];if(seen.has(u))continue;seen.add(u);out.push({src:u,nm:u.replace(/^https?:\/\//,''),ext:'',cap:'',t:x.t||0,who:x.party||'',kind:'link'});}});
+  return out.sort((a,b)=>b.t-a.t);}
+async function galOpen(){
+  if(GAL)galClose();
+  const srcs=CH.mode==='person'?(CH.srcs||[]).map(x=>({name:x.name,host:x.host||''})):[{name:CH.name,host:CH.host||''}];
+  const title=CH.mode==='person'?((CH.person&&CH.person.name)||'Person'):(chLabel()||CH.name);
+  GAL={tab:'media',list:[],title};
+  const el=document.createElement('div'); el.className='gal-ov'; el.setAttribute('role','dialog'); el.setAttribute('aria-label','Media, files and links');
+  el.innerHTML='<div class="gal-hd"><button type="button" class="gal-x" aria-label="Back">\u2190</button><div class="gal-t"><b></b><span class="small">Media, files and links</span></div></div>'+
+    '<div class="gal-tabs" role="tablist"></div><div class="gal-b"><div class="chp-empty">Reading the whole chat\u2026</div></div>';
+  el.querySelector('.gal-t b').textContent=title;
+  GAL.el=el; document.body.appendChild(el); document.body.classList.add('lb-open');
+  el.querySelector('.gal-x').onclick=()=>galBack();
+  try{history.pushState(Object.assign({},history.state||{},{gal:1}),'');}catch(e){}
+  let items=[], err='';
+  for(const c of srcs.filter(c=>c.name)){
+    try{const r=await fetch(api('/api/chat?name='+encodeURIComponent(c.name)+'&after=&limit=3000'+hostQ(c.host)));const d=await r.json();
+      if(d.error)err=d.error; else items=items.concat(d.items||[]);}catch(e){err=''+e;}}
+  if(!GAL||GAL.el!==el)return;
+  if(!items.length)items=CH.items||[];
+  GAL.list=galScan(items); GAL.err=err; galRender();}
+function galRender(){
+  if(!GAL)return; const L=GAL.list, el=GAL.el, q=s=>String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const by={media:L.filter(i=>i.kind==='img'||i.kind==='vid'),aud:L.filter(i=>i.kind==='aud'),file:L.filter(i=>i.kind==='file'),link:L.filter(i=>i.kind==='link')};
+  const T=[['media','Media'],['aud','Audio'],['file','Files'],['link','Links']];
+  el.querySelector('.gal-tabs').innerHTML=T.map(([k,n])=>'<button role="tab" data-g="'+k+'" aria-selected="'+(GAL.tab===k)+'">'+n+' <span>'+by[k].length+'</span></button>').join('');
+  el.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{GAL.tab=b.dataset.g;galRender();});
+  const cur=by[GAL.tab], day=t=>t?new Date(t*1000).toLocaleDateString([],{day:'numeric',month:'short',year:'numeric'}):'';
+  let h='';
+  if(!cur.length)h='<div class="chp-empty">'+(GAL.err&&!L.length?q(GAL.err):'Nothing here yet in this chat.')+'</div>';
+  else if(GAL.tab==='media'){let last=null;
+    cur.forEach((it,i)=>{const d=day(it.t);if(d!==last){if(last!==null)h+='</div>';h+='<div class="gal-day">'+q(d)+'</div><div class="gal-grid">';last=d;}
+      h+='<button type="button" class="gal-c" data-i="'+i+'" title="'+q(it.cap||it.nm)+'">'+(it.kind==='vid'?'<video src="'+q(it.src)+'#t=0.5" preload="metadata" muted playsinline></video><span class="gal-play">\u25b6</span>':'<img src="'+q(it.src)+'" alt="'+q(it.cap||it.nm)+'" loading="lazy">')+'</button>';});
+    h+='</div>';}
+  else if(GAL.tab==='aud')h=cur.map(it=>'<div class="gal-row"><div class="gal-rn">'+q(it.cap||it.nm)+'<span class="small"> \u00b7 '+q(day(it.t))+'</span></div><audio controls preload="none" src="'+q(it.src)+'"></audio></div>').join('');
+  else if(GAL.tab==='file')h=cur.map(it=>'<a class="gal-row gal-f" href="'+q(it.src)+'" target="_blank" rel="noopener" download="'+q(it.nm)+'"><span class="gal-ext">'+q(it.ext.toUpperCase())+'</span><span class="gal-rn">'+q(it.cap||it.nm)+'<span class="small"> \u00b7 '+q(day(it.t))+'</span></span></a>').join('');
+  else h=cur.map(it=>'<a class="gal-row gal-l" href="'+q(it.src)+'" target="_blank" rel="noopener noreferrer"><span class="gal-rn">'+q(it.nm)+'</span><span class="small">'+q(day(it.t))+'</span></a>').join('');
+  const b=el.querySelector('.gal-b'); b.innerHTML=h;
+  b.querySelectorAll('.gal-c').forEach(c=>c.onclick=()=>{const i=+c.dataset.i, list=by.media.map(x=>({src:x.src,cap:x.cap||x.nm}));lbOpen(list[i].src,list[i].cap,list,i);});}
+function galClose(){if(!GAL)return; GAL.el.remove(); GAL=null; if(!PHV)document.body.classList.remove('lb-open');}
+function galBack(){if(!GAL)return; if(history.state&&history.state.gal&&!history.state.lb)history.back(); else galClose();}
+document.addEventListener('click',e=>{
+  if(e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  const a=e.target.closest&&e.target.closest('a[href]'); if(!a||PHV&&PHV.contains(a))return;
+  const img=a.querySelector('img'), href=a.getAttribute('href')||'';
+  if(!img&&!/\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(href))return;
+  if(img&&/\.(mp4|m4v|mov|webm|pdf|json|mp3|wav|m4a|ogg)(\?|#|$)/i.test(href))return;
+  e.preventDefault(); lbOpen(href,(img&&img.getAttribute('alt'))||a.getAttribute('title')||'');
+},true);
 addEventListener('popstate',()=>{
+  if(PHV){lbClose();return;}
+  if(GAL){galClose();return;}
   if(CFGB_GO){const pg=CFGB_GO;CFGB_GO=null;if(!$('chp').hidden)chatClose(true);cfgShow(pg);return;}
   if($('chp').hidden)return; if(CH.back)backToPerson();
   else if(CH.cfgBack&&!PANE){const pg=CH.cfgBack.page;chatClose(true);cfgShow(pg);}  // 2026-12-10: back to the settings page
@@ -918,11 +1058,12 @@ function chHeader(){
   if(rn)m.push('<button role="menuitem" data-m="rename">Rename\u2026</button>');
   if(CH.mode!=='person'&&canRemove(CH.name)){m.push('<button role="menuitem" data-m="archive">Archive</button>');
     m.push('<button role="menuitem" class="danger" data-m="delete">Delete\u2026</button>');}
+  if(CH.name||CH.mode==='person')m.push('<button role="menuitem" data-m="media">Media, files and links</button>');  // 2026-12-31
   if(PANE){m.push('<button role="menuitem" data-m="info">Details</button>');m.push('<button role="menuitem" data-m="max">Maximize / restore pane</button>');}
   else m.push('<button role="menuitem" data-m="close">Close chat</button>');
   $('chpMenu').innerHTML=m.join('');
   $('chpMenu').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{$('chpMenu').hidden=true;const k=b.dataset.m;
-    if(k==='clear')chClear(); else if(k==='esc')chKey('Escape'); else if(k==='close')chatClose(); else if(k==='info')$('chpInfo').hidden=!$('chpInfo').hidden;
+    if(k==='media')galOpen(); else if(k==='clear')chClear(); else if(k==='esc')chKey('Escape'); else if(k==='close')chatClose(); else if(k==='info')$('chpInfo').hidden=!$('chpInfo').hidden;
     else if(k==='max'){try{parent.mvMaxToggle(PANE);}catch(e){}} else if(k==='rename')renameAsk(rn.list,rn.cur);
     else if(k==='new'){CH.newWorker=true;chHeader();chIn.focus();}
     else if(k==='archive')orderArchive(CH.name,CH.host||'',true); else if(k==='delete')orderDelete(CH.name,CH.host||'');});
@@ -1465,6 +1606,12 @@ function chSetBody(body,h){
   if(body.__h===h&&body.__fc===body.firstChild)return false;  // unchanged and nobody else rewrote the list
   const sel=window.getSelection&&getSelection();
   if(sel&&!sel.isCollapsed&&body.contains(sel.anchorNode)){clearTimeout(body.__def);body.__def=setTimeout(()=>chRender(),2000);return false;}
+  /* 2026-12-29: a refresh rebuilt the list and with it the players (a playing video jumped back to 0:00).
+     A playing audio/video (or one in fullscreen) holds the refresh off; a paused one that was started keeps its node. */
+  const media=[...body.querySelectorAll('video,audio')];
+  if(media.some(m=>!m.paused&&!m.ended)||(document.fullscreenElement&&body.contains(document.fullscreenElement))){
+    clearTimeout(body.__def);body.__def=setTimeout(()=>chRender(),2000);return false;}
+  const keepM=media.filter(m=>m.currentTime>0||m.readyState>0);
   const br=body.getBoundingClientRect(); let anc=null;
   for(const n of body.querySelectorAll('.bb,details[data-id],section.thr')){const r=n.getBoundingClientRect();
     if(r.bottom>br.top+4){const k=chAnchorKey(n);if(k){anc={k,off:r.top-br.top};break;}}}
@@ -1472,6 +1619,8 @@ function chSetBody(body,h){
   body.querySelectorAll('pre,.md-tw,.sb').forEach(n=>{if(n.scrollLeft>0){const o=n.closest('.bb,details[data-id],section.thr'),k=o&&chAnchorKey(o);
     if(k){(hx[k]=hx[k]||[]).push([[...o.querySelectorAll('pre,.md-tw,.sb')].indexOf(n),n.scrollLeft]);}}});
   body.innerHTML=h; body.__h=h; body.__fc=body.firstChild; body.__anc=anc;
+  if(keepM.length){const used=new Set();body.querySelectorAll('video,audio').forEach(n=>{const src=n.getAttribute('src');
+    const o=keepM.find(m=>!used.has(m)&&m.getAttribute('src')===src&&m.tagName===n.tagName);if(o){used.add(o);n.replaceWith(o);}});}
   for(const k in hx){const o=chFindKey(body,k);if(!o)continue;const L=[...o.querySelectorAll('pre,.md-tw,.sb')];hx[k].forEach(([i,x])=>{if(L[i])L[i].scrollLeft=x;});}
   return true;
 }
