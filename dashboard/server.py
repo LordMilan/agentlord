@@ -55,6 +55,7 @@ import activity  # dashboard/activity.py: Activity panel shared with the laptop 
 import order_sync  # noqa: E402  core/order_sync.py: sync counters + on-demand fetch (2026-12-07)
 import perms  # noqa: E402  core/perms.py: teammate permission switches per org (2026-12-07)
 import lessons  # noqa: E402  core/lessons.py: self-learning knowledge base (2026-12-08)
+import pins  # noqa: E402  core/pins.py: pinned messages with titles
 import schedules  # noqa: E402  core/schedules.py: scheduled orders, Settings > Scheduled (2026-12-07)
 import pushsrv  # dashboard/pushsrv.py: Web Push for Needs you (2026-12-07)
 
@@ -860,12 +861,84 @@ def act_cfg():
 # on stdin (never in the shell string). Replies come back gzipped: laptop->phone is slow (25 KB plain 16 s, gzip 3.5 s). Ssh alias `laptop` (proot ~/.ssh/config), 10 s connect, 20 s total.
 # ---------------------------------------------------------------------------
 REMOTE_TTL = 20
-_remote = {"ts": 0, "data": None, "ok_ts": 0}
+REMOTE_SWR = 120  # serve a laptop copy younger than this while it refreshes in the background
+_remote = {"ts": 0, "data": None, "ok_ts": 0, "busy": False}
 _remote_lock = threading.Lock()
+
+
+# Phone -> laptop over a slow link (e.g. a relayed VPN path): a fresh ssh per call costs seconds of handshake. Keep ONE
+# `ssh -N -L <TUNNEL_PORT>:127.0.0.1:8899 laptop` open and send plain HTTP (gzip) through it. The per-call ssh below
+# stays as the fallback. LAPTOP_TUNNEL=0 turns the tunnel off; LAPTOP_TUNNEL_PORT picks the local port.
+TUNNEL_PORT = int(os.environ.get("LAPTOP_TUNNEL_PORT", "18899"))
+_tun = {"proc": None, "last_try": 0.0}
+_tun_lock = threading.Lock()
+
+
+def _tunnel_up():
+    """True when the local tunnel port answers; otherwise (re)start the tunnel in the background (max 1 try / 30 s)."""
+    import socket
+    try:
+        socket.create_connection(("127.0.0.1", TUNNEL_PORT), 0.5).close()
+        return True
+    except OSError:
+        pass
+    with _tun_lock:
+        p = _tun["proc"]
+        if (p is None or p.poll() is not None) and time.time() - _tun["last_try"] > 30:
+            _tun["last_try"] = time.time()
+            try:
+                _tun["proc"] = subprocess.Popen(
+                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes",
+                     "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3", "-N",
+                     "-L", "127.0.0.1:%d:127.0.0.1:8899" % TUNNEL_PORT, "laptop"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True)
+            except Exception:
+                pass
+    return False
+
+
+def _tunnel_call(path, body, timeout=20):
+    """(obj, error, sent). sent=False means the request never reached the laptop, so the ssh fallback is safe."""
+    import urllib.request
+    import urllib.error
+    hdr = {"X-Dash": "1", "Accept-Encoding": "gzip"}
+    data = None
+    if body is not None:
+        hdr["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    req = urllib.request.Request("http://127.0.0.1:%d%s" % (TUNNEL_PORT, path), data=data, headers=hdr,
+                                 method="POST" if body is not None else "GET")
+    try:
+        r = urllib.request.urlopen(req, timeout=min(timeout, 15))
+    except urllib.error.HTTPError as e:
+        r = e
+    except urllib.error.URLError as e:
+        refused = isinstance(getattr(e, "reason", None), (ConnectionRefusedError, ConnectionResetError))
+        return None, "tunnel: %s" % str(e)[:120], not refused
+    except Exception as e:
+        return None, "tunnel: %s" % str(e)[:120], True
+    try:
+        raw = r.read()
+        if (r.headers.get("Content-Encoding") or "") == "gzip":
+            raw = gzip.decompress(raw)
+        out = raw.decode("utf-8", "replace")
+    except Exception as e:
+        return None, "tunnel read: %s" % str(e)[:120], True
+    if not out.strip():
+        return None, "tunnel: empty reply", True
+    try:
+        return json.loads(out), None, True
+    except ValueError:
+        return None, "bad reply: " + out[:120], True
 
 
 def laptop_call(path, body=None):
     """GET (body None) or POST /api/action on the laptop dashboard. Returns (obj, error)."""
+    if os.environ.get("LAPTOP_TUNNEL", "1") != "0" and _tunnel_up():
+        obj, err, sent = _tunnel_call(path, body)
+        if obj is not None or (sent and body is not None):
+            return obj, err  # a POST that reached the laptop is never repeated over ssh
     url = shlex.quote("http://127.0.0.1:8899" + path)
     if body is None:
         rcmd = "curl -s -m 15 -H X-Dash:1 " + url + " | gzip -c"
@@ -911,21 +984,106 @@ def laptop_active():
         return False
 
 
-def remote_activity():
-    """2026-12-04: the SAME list on both dashboards: the active host's items + the standby host's still-live
-    sessions. The laptop's part is its local-only build (/api/activity?local=1, so nothing loops back), fetched on
-    page refresh only and cached REMOTE_TTL s."""
-    now = time.time()
-    with _remote_lock:
-        if _remote["data"] is None or now - _remote["ts"] >= REMOTE_TTL:
-            d, err = laptop_call("/api/activity?local=1")
+# activity.build() can take seconds on a small host (e.g. a phone), and it ran on every refresh, after the laptop
+# fetch. Now the last build is served at once and rebuilt in the background (stale-while-revalidate): fresh
+# < LOCAL_FRESH s, reused up to LOCAL_MAX s while a rebuild runs, built synchronously only when older or missing.
+# Any POST marks it stale so a button press shows on the next refresh.
+LOCAL_FRESH, LOCAL_MAX = 6, 90
+_loc = {"data": None, "ts": 0.0, "busy": False, "dirty": False}
+_loc_lock = threading.Lock()
+
+
+def _loc_rebuild():
+    try:
+        d = activity.build(act_cfg())
+        with _loc_lock:
+            _loc.update(data=json.dumps(d), ts=time.time())
+    finally:
+        with _loc_lock:
+            _loc["busy"] = False
+
+
+def _loc_kick():
+    """Start a background rebuild unless one runs or the copy is fresh."""
+    with _loc_lock:
+        if _loc["busy"] or (_loc["data"] and not _loc["dirty"] and time.time() - _loc["ts"] < LOCAL_FRESH):
+            return
+        _loc["busy"], _loc["dirty"] = True, False
+    threading.Thread(target=_loc_rebuild, daemon=True).start()
+
+
+def local_activity():
+    """This host's activity list, from the cache when possible (a fresh copy for the caller to change)."""
+    with _loc_lock:
+        dirty = _loc["dirty"]  # read before the kick clears it: after a button press, wait for the new build
+    _loc_kick()
+    with _loc_lock:
+        raw, age = _loc["data"], time.time() - _loc["ts"]
+    if raw is None or age > LOCAL_MAX or dirty:
+        raw = None
+        deadline = time.time() + 20
+        while time.time() < deadline:  # wait for the running build
+            with _loc_lock:
+                if not _loc["busy"] and _loc["data"] is not None:
+                    raw = _loc["data"]
+                    break
+            time.sleep(0.1)
+        if raw is None:
+            return activity.build(act_cfg())
+    return json.loads(raw)
+
+
+def local_reset():
+    with _loc_lock:
+        _loc["dirty"] = True
+
+
+def _remote_fetch():
+    """Fetch the laptop's local list into _remote (callers hold no lock; one fetch at a time via _remote["busy"])."""
+    try:
+        d, err = laptop_call("/api/activity?local=1")
+        now = time.time()
+        with _remote_lock:
             _remote["ts"] = now
             if d is not None and not d.get("error"):
                 _remote.update(data=d, ok_ts=now, err=None)
             else:
                 _remote["err"] = err or (d or {}).get("error") or "?"
+    finally:
+        with _remote_lock:
+            _remote["busy"] = False
+
+
+def remote_activity():
+    """2026-12-04: the SAME list on both dashboards: the active host's items + the standby host's still-live
+    sessions. The laptop's part is its local-only build (/api/activity?local=1, so nothing loops back), fetched on
+    page refresh only and cached REMOTE_TTL s. With a laptop copy younger than REMOTE_SWR s it is served at once and
+    refreshed in the background (the page polls); the request waits only after a button press (remote_reset) or
+    with no recent copy. The local build runs in parallel."""
+    _loc_kick()
+    now = time.time()
+    wait = False
+    with _remote_lock:
+        if (_remote["data"] is None or now - _remote["ts"] >= REMOTE_TTL) and not _remote.get("busy"):
+            have = _remote["data"] is not None and _remote["ts"] != 0 and now - (_remote["ok_ts"] or 0) < REMOTE_SWR
+            _remote["busy"] = True
+            wait = not have
+            if have:
+                threading.Thread(target=_remote_fetch, daemon=True).start()
+        elif _remote.get("busy") and (_remote["data"] is None or _remote["ts"] == 0):
+            wait = None  # another request is fetching and we have nothing usable: wait for it below
+    if wait:
+        _remote_fetch()
+    elif wait is None:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with _remote_lock:
+                if not _remote.get("busy"):
+                    break
+            time.sleep(0.1)
+    with _remote_lock:
         d, err, ok_ts = _remote["data"], _remote.get("err"), _remote["ok_ts"]
-    loc = activity.build(act_cfg())
+    loc = local_activity()
     la = laptop_active()
     meta = {"remote": "laptop", "remote_role": "active" if la else "standby", "remote_ts": int(ok_ts) if ok_ts else None}
     if err:
@@ -1117,6 +1275,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(lessons.view())
             return
 
+        if path == "/api/pins":  # pinned messages (core/pins.py), this host's copy
+            if not ok:
+                self._deny()
+                return
+            self._json(pins.view())
+            return
+
         if path == "/api/groups":  # 2026-12-05: read only, this host's own view
             if not ok:
                 self._deny()
@@ -1193,7 +1358,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 fwd = qs.get("host", [""])[0] == "laptop"
                 if path == "/api/activity":
-                    self._json(activity.build(act_cfg()) if qs.get("local") else remote_activity())
+                    self._json(activity.slim(local_activity() if qs.get("local") else remote_activity()))
                 elif fwd:  # a laptop card: detail / pane from the laptop (click-only)
                     nm, kd = qs.get("name", [""])[0], qs.get("kind", [""])[0]
                     if not activity.SAFE.match(nm) or (kd and not activity.SAFE.match(kd)):
@@ -1244,6 +1409,7 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
+        local_reset()  # a button press shows on the next list refresh
         u = urlparse(self.path)
         qs = parse_qs(u.query)
         ok, _ = self._authed(qs)
@@ -1451,6 +1617,14 @@ class Handler(BaseHTTPRequestHandler):
                        "dashboard")
                 self._json({"ok": ok2, "msg": msg, "lesson": x})
                 return
+            if action == "pin":  # pin / retitle / unpin a chat message, mirrored to the laptop (put / unpin by id)
+                ok2, msg, x, mb = pins.handle(body)
+                if ok2 and mb and not body.get("mirror"):
+                    threading.Thread(target=laptop_call, args=("/api/action", dict(mb, mirror=1)), daemon=True).start()
+                record("pins", "%s %s: %s" % (body.get("op"), "ok" if ok2 else "FAILED " + msg, (x or {}).get("id") or ""),
+                       "dashboard")
+                self._json({"ok": ok2, "msg": msg, "pin": x})
+                return
             if action == "seen_mark":  # 2026-12-07 ui2: chat list read state, mirrored to the laptop (best effort)
                 ok2, msg = activity.seen_mark(act_cfg(), body.get("items"))
                 if ok2 and not body.get("mirror"):
@@ -1571,7 +1745,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def _push_collect():
     """Needs-you items for the push notifier: this host's build + the laptop's cached part (no extra ssh)."""
-    loc = activity.build(act_cfg())
+    loc = local_activity()  # shares the cached build
     with _remote_lock:
         d = _remote["data"] if time.time() - (_remote["ok_ts"] or 0) < 180 else None
     return activity.combine(loc, d, {})

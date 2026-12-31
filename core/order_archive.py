@@ -31,10 +31,10 @@ from paths import ROOT as DIR  # runtime root
 import config  # noqa: E402
 ORDERS = os.path.join(DIR, "orders")
 PATH = os.path.join(ORDERS, "archive.json")
-WINDOW_DAYS = 14
-KEEP_DAYS = 30
+WINDOW_DAYS = 60  # ended chats stay listed 60 days (was 14: older chats vanished from the list)
+KEEP_DAYS = 90
 FIELDS = ("sender", "where", "thread", "ask", "started", "updated", "ended", "status", "result", "about", "src", "last")
-NAME = re.compile(r"^ORDER-\d{4}$")
+NAME = re.compile(r"^ORDER-\d{4}x{0,5}$")  # + the "x" names of a second ask in the same minute
 
 
 def iso(t):
@@ -286,8 +286,10 @@ def _done_result(path, name):
 
 def backfill(dry=False, discover=True):
     names = set()
-    for f in glob.glob(os.path.join(ORDERS, "ORDER-[0-9][0-9][0-9][0-9]-*")):
-        names.add(os.path.basename(f)[:10])
+    for f in glob.glob(os.path.join(ORDERS, "ORDER-[0-9][0-9][0-9][0-9]*-*")):
+        n = os.path.basename(f).split("-")
+        if NAME.match("-".join(n[:2])):
+            names.add("-".join(n[:2]))
     reqs = {}
     for f in glob.glob(os.path.join(ORDERS, "requests", "done", "*.json")) + \
             glob.glob(os.path.join(ORDERS, "requests", "*.json")):

@@ -65,25 +65,166 @@ def agent_dir():
     return (load().get("dir") or DEFAULT_DIR).rstrip("/")
 
 
-def ssh_base(timeout=60, r=None):
-    """ssh argv up to and including the target; append the remote command."""
-    r = r or load()
-    base = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % timeout]
+# Every call rides a shared, long-lived ssh master. ssh's own ControlMaster=auto silently opens a brand new
+# connection whenever the master is busy, full (sshd MaxSessions, 10 channels by default) or gone; with the aws-ssm
+# method that is a new SSM session each time, and a poll loop can open hundreds an hour (enough to trip a security
+# alert). So callers run with ControlMaster=no + ProxyCommand=false: a call that cannot use a master fails instead of
+# opening a new session. Each master is (re)started at most once per MASTER_GAP seconds. Where a master cannot run
+# (some proot / container hosts), direct sessions are allowed at most once per DIRECT_GAP seconds.
+# REMOTE_MUX=0 in the environment restores plain direct sessions.
+MASTER_GAP, DIRECT_GAP = 60, 60
+_RUN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run")
+POOL = 2   # shared masters; sshd allows 10 channels on each (MaxSessions), so a burst overflows to the 2nd
+SPILL = 7  # live clients on a master before the next call goes to the other one
+
+
+def _opts(r):
+    """ssh -o options + target for the configured machine (no mux/timeout flags)."""
     if r["method"] == "ssh-alias":
-        return base + [r["host"]]
-    base += ["-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
-             "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/cm-remote-%r@%h:%p", "-o", "ControlPersist=15m",
-             "-p", str(int(r.get("port") or 22))]
+        return [r["host"]]
+    o = ["-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", "-p", str(int(r.get("port") or 22))]
     if r.get("key"):
-        base += ["-i", os.path.expanduser(r["key"]), "-o", "IdentitiesOnly=yes"]
+        o += ["-i", os.path.expanduser(r["key"]), "-o", "IdentitiesOnly=yes"]
     if r["method"] == "aws-ssm":
         pc = "aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p"
         if r.get("aws_profile"):
             pc += " --profile " + r["aws_profile"]
         if r.get("aws_region"):
             pc += " --region " + r["aws_region"]
-        base += ["-o", "ProxyCommand=" + pc]
-    return base + [(r["user"] + "@" if r.get("user") else "") + r["host"]]
+        o += ["-o", "ProxyCommand=" + pc]
+    return o + [(r["user"] + "@" if r.get("user") else "") + r["host"]]
+
+
+def _paths(r):
+    return ["~/.ssh/cm-agentlord-%r@%h:%p", "~/.ssh/cmb-agentlord-%r@%h:%p"][:POOL]
+
+
+def _clients(path):
+    """How many of our ssh clients use this master right now (from /proc; 0 where there is no /proc)."""
+    n = 0
+    try:
+        pids = os.listdir("/proc")
+    except OSError:
+        return 0
+    for pid in pids:
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                a = f.read().split(b"\0")
+        except Exception:
+            continue
+        if not a or os.path.basename(a[0].decode(errors="ignore")) != "ssh" or b"-M" in a or b"-O" in a:
+            continue
+        cp = [x for x in a if x.startswith(b"ControlPath=")]
+        if cp and cp[0][12:].decode(errors="ignore") == path:
+            n += 1
+    return n
+
+
+def master_up(r=None, path=None):
+    r = r or load()
+    path = path or _paths(r)[0]
+    try:
+        return subprocess.run(["ssh", "-O", "check", "-o", "ControlPath=" + path] + _opts(r),
+                              capture_output=True, timeout=10).returncode == 0
+    except Exception:
+        return False
+
+
+def _stamp(name, gap):
+    """True (and stamp it) when the last `name` event is older than gap seconds. Shared by all processes."""
+    import fcntl
+    import time
+    os.makedirs(_RUN, exist_ok=True)
+    f = os.path.join(_RUN, "remote-" + name + ".ts")
+    with open(f + ".lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            last = float(open(f).read().strip() or 0)
+        except Exception:
+            last = 0
+        if time.time() - last < gap:
+            return False
+        with open(f, "w") as out:
+            out.write("%f" % time.time())
+        return True
+
+
+def _turn():
+    """Shared call counter (file + lock), so parallel callers alternate between the masters."""
+    import fcntl
+    os.makedirs(_RUN, exist_ok=True)
+    f = os.path.join(_RUN, "remote-turn")
+    with open(f + ".lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            n = int(open(f).read().strip() or 0) + 1
+        except Exception:
+            n = 1
+        with open(f, "w") as out:
+            out.write(str(n % 1000000))
+        return n
+
+
+def ensure_master(r=None, wait=40, path=None):
+    """Start this shared master when it is not running (max once per MASTER_GAP s each). Returns master_up()."""
+    import time
+    r = r or load()
+    path = path or _paths(r)[0]
+    if master_up(r, path):
+        return True
+    nomux = os.path.join(_RUN, "remote-nomux")
+    try:
+        if time.time() - os.path.getmtime(nomux) < 3600:
+            return False  # masters don't work on this host: don't keep opening sessions for them
+    except OSError:
+        pass
+    proc = None
+    if _stamp("master%d" % _paths(r).index(path), MASTER_GAP):
+        try:  # no -f: we keep the pid, so a master that never answers can be killed (no stray sessions)
+            proc = subprocess.Popen(["ssh", "-M", "-N", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30",
+                                     "-o", "ControlMaster=yes", "-o", "ControlPath=" + path, "-o", "ControlPersist=no",
+                                     "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"] + _opts(r),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+        except Exception:
+            return False
+    t = time.time() + (max(wait, 45) if proc else wait)
+    while time.time() < t:  # another caller (or we) is starting it: wait for it instead of opening our own
+        if master_up(r, path):
+            return True
+        if proc and proc.poll() is not None:
+            break  # our master exited (unreachable, or not logged in): it left nothing open
+        time.sleep(1)
+    if proc and proc.poll() is None:
+        proc.kill()  # connected but its socket never answered: masters don't work on this host
+        with open(nomux, "w") as out:
+            out.write("1")
+    return False
+
+
+def ssh_base(timeout=60, r=None):
+    """ssh argv up to and including the target; append the remote command.
+
+    Uses a shared master only. Without one, a direct session is allowed at most once per DIRECT_GAP s
+    (other calls get an argv that fails at once with 'no shared connection')."""
+    r = r or load()
+    base = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=%d" % timeout]
+    if os.environ.get("REMOTE_MUX") == "0":
+        return base + ["-o", "ControlMaster=no", "-o", "ControlPath=none"] + _opts(r)
+    paths = _paths(r)
+    pick = paths[0]
+    if len(paths) > 1 and (_clients(paths[0]) >= SPILL or _turn() % 2):
+        pick = paths[1]  # every other call (and every call while #1 is busy) goes to #2: 20 channels, no race
+    if ensure_master(r, wait=min(40, max(5, timeout)), path=pick) or (
+            pick != paths[0] and master_up(r, paths[0]) and (pick := paths[0])):
+        # ProxyCommand=false: if the master refuses the channel, fail instead of opening a new session
+        return base + ["-o", "ControlMaster=no", "-o", "ControlPath=" + pick, "-o", "ProxyCommand=false"] + _opts(r)
+    if _stamp("direct", DIRECT_GAP):
+        return base + ["-o", "ControlMaster=no", "-o", "ControlPath=none"] + _opts(r)
+    return ["sh", "-c", "cat >/dev/null 2>&1; echo 'remote: no shared connection to the remote machine yet "
+            "(new sessions are rate-limited); try again in a minute' >&2; exit 255"]
 
 
 def wake_args():
@@ -149,7 +290,8 @@ def test(body=None):
         r.update({k: v for k, v in body.items() if k in DEFAULT})
     if not r.get("host"):
         return False, "no remote machine set up yet"
-    cmd = ssh_base(25, r) + ["PATH=$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin:$PATH; "
+    # a direct session on purpose: it checks settings that may not be saved yet (one call, by hand)
+    cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=25"] + _opts(r) + ["PATH=$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin:$PATH; "
                               "echo AGENT_OK; uname -s; command -v claude >/dev/null && echo HAS_CLAUDE; "
                               "command -v tmux >/dev/null && echo HAS_TMUX; "
                               + _login_probe(r.get("claude_config_dir") or "")]

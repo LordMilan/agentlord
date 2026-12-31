@@ -49,7 +49,7 @@ SERVICES = ["telegram-bridge", "gchat-bridge", "chat-orders", "alert-watcher",
 # cursor/state files copied old host -> new host at every handoff (and every 5 min to the standby host)
 STATE_FILES = ["state.json", "gchat-state.json", "chat-orders-state.json", "run/schedules-state.json",
                "run/teams-mediator.json", "run/teams-needs.json",
-               "run/lessons.json", "run/schedules-once.json"]
+               "run/lessons.json", "run/schedules-once.json", "run/pins.json"]
 # owner switches (dashboard "replies off" etc.): synced BOTH ways by newest mtime, whichever host is active,
 # so a switch flipped on the phone reaches the laptop and is never overwritten by the cursor push (2026-12-02)
 SETTINGS_FILES = ["chat-orders-replies.json", "chat-orders-paused.json", "chat-orders-perms.json"]

@@ -1038,10 +1038,11 @@ function delBtn(e,me,o){
   // 2026-12-09: every message gets the right-click / long-press menu
   // (Copy); only my own messages also get Delete and the trash button.
   if(!e.id)return '';
+  const pb=typeof pinBtn==='function'?pinBtn(e,o):'';  // pinned messages (dashboard/pinsui.py)
   const canDel=!(o.peek||/(^|:)ask$/.test(e.id||'')||/^(tmp|q\d)/.test(e.id||''))&&!!(e.msg||(me&&e.party==='owner'&&e.src!=='Chat'));
   DELMAP[e.id]=Object.assign(e,{canDel});
-  if(!canDel)return '<span hidden data-mid="'+esc(e.id)+'"></span>';
-  return '<button type="button" class="tag del" data-del="'+esc(e.id)+'" title="'+(e.msg?'Delete in Google Chat (the teammate stops seeing it)':'Remove (Claude already got it: it is told to ignore it)')+'" style="cursor:pointer;margin-left:6px">\u{1F5D1}</button>';
+  if(!canDel)return pb+'<span hidden data-mid="'+esc(e.id)+'"></span>';
+  return pb+'<button type="button" class="tag del" data-del="'+esc(e.id)+'" title="'+(e.msg?'Delete in Google Chat (the teammate stops seeing it)':'Remove (Claude already got it: it is told to ignore it)')+'" style="cursor:pointer;margin-left:6px">\u{1F5D1}</button>';
 }
 // right-click (desktop) or long-press (phone) on one of my messages: a small menu (Copy / Delete), not a browser popup
 const mid=bb=>{const d=bb&&bb.querySelector('[data-del],[data-mid]');return d?(d.dataset.del||d.dataset.mid):null;};
@@ -1078,6 +1079,7 @@ function msgMenu(id,x,y){
     (sel?'<button type="button" data-mm="csel" role="menuitem"><span class="ic">\u2702</span><span>Copy selection</span></button>':'')+
     '<button type="button" data-mm="copy" role="menuitem"><span class="ic">\u{1F4CB}</span><span>Copy text</span></button>'+
     (window.speechSynthesis?'<button type="button" data-mm="speak" role="menuitem"><span class="ic">\u{1F50A}</span><span>Read aloud</span></button>':'')+
+    (typeof pinMenuHtml==='function'?pinMenuHtml(e):'')+
     (e.canDel===false?'':'<button type="button" data-mm="del" class="dng" role="menuitem"><span class="ic">\u{1F5D1}</span><span><span class="lb">'+
     (e.msg?'Delete for everyone':'Delete message')+'</span><small>'+esc(sub)+'</small></span></button>');
   document.body.appendChild(m);
@@ -1087,6 +1089,7 @@ function msgMenu(id,x,y){
   if(m.querySelector('[data-mm="speak"]'))m.querySelector('[data-mm="speak"]').onclick=()=>{window.voiceSpeak(e.text);m.remove&&m.remove();};
   m.querySelector('[data-mm="copy"]').onclick=()=>cp(String(e.text||'').replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/(^|[^`])`([^`\n]+)`/g,'$1$2').replace(/^#{1,6}\s+/gm,''));  // clean text, line breaks kept
   const cs=m.querySelector('[data-mm="csel"]'); if(cs)cs.onclick=()=>cp(sel);
+  if(typeof pinMenuWire==='function')pinMenuWire(m,e,id);
   const del=m.querySelector('[data-mm="del"]');
   if(del)del.onclick=async()=>{
     if(!del.classList.contains('sure')){del.classList.add('sure');del.querySelector('.lb').textContent='Tap again to delete';return;}  // 2-step, no popup
@@ -1435,7 +1438,7 @@ function evHtml(e,openSys,o){
   const isT=e.src==='teams'||/^TEAMS-/.test(CH.name||'')||/^TEAMS-/.test(e.ord||'');  // 2026-12-07: Teams chat (client workspace)
   const gci=isT?'<span class="gchat-ic grp g-client" title="Microsoft Teams \u00b7 '+esc(CONN_ALIAS.teams)+' group"><b>'+esc(CONN_ALIAS.teams)+' \u00b7 Teams</b></span>':
     inChat?'<span class="gchat-ic" title="Google Chat \u00b7 '+esc(gn)+' group">'+GCHAT_SVG+'<b>'+esc(gs)+'</b></span>':'';
-  return '<div class="bb '+(me?'me':p)+(inChat?' gchat':'')+'">'+avatar(p,e.who)+'<div class="bb-w"><div class="bb-n" style="color:var(--p-'+(me?'owner':p)+')">'+gci+esc(name)+
+  return '<div class="bb '+(me?'me':p)+(inChat?' gchat':'')+(typeof pinOf==='function'&&pinOf(e)?' pinned':'')+'">'+avatar(p,e.who)+'<div class="bb-w"><div class="bb-n" style="color:var(--p-'+(me?'owner':p)+')">'+gci+esc(name)+
     '<span class="tag">'+esc(src)+'</span>'+(e.ord&&!o.noOrd?'<button type="button" class="tag ord" data-open-chat="'+esc(e.ord)+'" data-host="'+esc(e.ordHost||'')+'" title="Open this thread">'+esc(e.ord)+'</button>':'')+
     '<span class="tm">'+(o.day?esc(nptDay(e.t).replace(/,.*$/,''))+' ':'')+nptTime(e.t)+'</span>'+delBtn(e,me,o)+'</div>'+
     (o.peek?'<div class="bb-b pk"><span class="pkt">'+esc(plain(e.text).slice(0,600))+'</span></div>':

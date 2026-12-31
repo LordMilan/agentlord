@@ -8,6 +8,12 @@ def _n(t):
     return re.sub(r"\s+", " ", t or "").strip()
 
 
+def _k(t):
+    """Letters and digits only. Teams' quote preview adds bullets ("\u2022") and drops line breaks that the stored copy
+    does not have, so 'types: \u2022"backfills' never matched 'types: "backfills'."""
+    return re.sub(r"[^0-9a-z]+", "", (t or "").lower())
+
+
 def split(text, earlier):
     """earlier: [(author, text)] of messages before this one (any order)."""
     t = _n(text)
@@ -26,4 +32,9 @@ def split(text, earlier):
                 return reply, b, author
         if b.startswith(frag):
             return reply, b, author
+        kb = _k(body)
+        for cut in range(0, 70):
+            kf = _k((head + " " + frag)[cut:])
+            if len(kf) >= 12 and kb.startswith(kf):
+                return reply, b, author
     return text, None, None

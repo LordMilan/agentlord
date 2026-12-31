@@ -27,6 +27,7 @@ import claudecfg  # Configure with Claude: one box per settings page
 import settingsui  # settings nav, access matrix, group cards
 import statsui  # autonomy stats: Home panel + Settings > Stats
 import updatesui  # Settings > About > Updates (core/updates.py)
+import pinsui  # pinned messages: chat pin button + Pinned page (core/pins.py)
 import json as _json_mod
 
 TITLE = "AgentLord"
@@ -256,6 +257,7 @@ ICONS = {
     "plus": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     "home": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15H17"/></svg>',
     "logs": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></svg>',
+    "pin": pinsui.ICON,
 }
 
 BODY = r"""
@@ -268,6 +270,7 @@ BODY = r"""
   <button class="rb" id="mvBtn" title="Multiview: several chats side by side" aria-label="Multiview" aria-pressed="false">@@I_multi@@<span class="rl">Multi</span></button>
   <button class="rb" data-go="needs" title="Waiting for you" aria-label="Waiting for you">@@I_needs@@<span class="badge red zero" id="b-needs">0</span><span class="rl">For you</span></button>
   <button class="rb" data-go="new" title="New task" aria-label="New task">@@I_plus@@<span class="rl">New</span></button>
+  <button class="rb" data-go="pinned" title="Pinned messages" aria-label="Pinned messages">@@I_pin@@<span class="rl">Pinned</span></button>
   <span class="rsp"></span>
   <button class="rb" data-go="sched" title="Schedules: tasks Claude runs by itself on a timer" aria-label="Schedules">@@I_sched@@<span class="rl">Schedules</span></button>
   <button class="rb" data-go="bots" title="Bots" aria-label="Bots">@@I_bots@@<span class="badge" id="b-bots"></span><span class="rl">Bots</span></button>
@@ -300,6 +303,7 @@ BODY = r"""
 </section>
 @@MVHTML@@
 @@HOMEHTML@@
+@@PINSHTML@@
 <section class="pg" data-pg="new" aria-label="New task">
   <div class="pg-in narrow">
     @@BRANDBAR@@
@@ -511,6 +515,7 @@ BODY = r"""
   <button data-go="chats">@@I_chats@@Chats<span class="badge" id="t-chats"></span></button>
   <button data-go="new">@@I_plus@@New</button>
   <button data-go="needs">@@I_needs@@For you<span class="badge red zero" id="t-needs">0</span></button>
+  <button data-go="pinned">@@I_pin@@Pinned</button>
   <button data-go="settings">@@I_settings@@Settings<span class="badge" id="t-upd"></span></button>
 </nav>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -635,6 +640,7 @@ function go(v,keepChat){
   if(!keepChat)try{history.replaceState(history.state,'','#'+v);}catch(e){}
   if(sec==='chats'&&lastAct)renderList(lastAct);
   if(sec==='new')setTimeout(()=>$('ntText').focus(),60);
+  if(sec==='pinned'&&typeof pinsLoad==='function')pinsLoad(true);  // pinned messages
   if(sub==='logs'&&sec==='settings'&&!logSel&&logNames.length)loadLog(logDefault());
   if(sec==='settings'&&(sub==='conn'||sub==='groups'))loadGroups();
   if(sec==='settings'&&sub==='notif')pushRender();
@@ -1064,7 +1070,7 @@ async function refresh(){
 }
 $('refreshBtn').onclick=()=>{refresh();loadActivity();};
 @@SETJS@@
-(function(){const h=(location.hash||'#home').slice(1).split('/')[0];go(PANE?'chats':['home','chats','needs','new','settings','bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','stats','logs','keys','about','multi'].includes(h)?h:'home',true);})();
+(function(){const h=(location.hash||'#home').slice(1).split('/')[0];go(PANE?'chats':['home','chats','needs','new','pinned','settings','bots','conn','groups','lease','sched','know','notif','replies','workdirs','safety','stats','logs','keys','about','multi'].includes(h)?h:'home',true);})();
 if(!PANE){  // a multiview pane gets its activity from the parent page and needs no status (multiview.py)
 refresh(); loadActivity(); setTimeout(()=>loadGroups(),1500);
 // 30 s, only while the page is visible; catch up at once when it becomes visible again
@@ -1308,7 +1314,7 @@ def page(host, head_extra=""):
     _bv = {"@@BR_T@@": html.escape(_b["title"], quote=True), "@@BR_S@@": html.escape(_b["sub"], quote=True), "@@BR_A@@": html.escape(_b["short"], quote=True)}
     _cfg_css, _cfg_js = claudecfg.assets()
     _home = home.HTML.replace('<section class="hx-p hx-procs">', statsui.HOME_HTML.strip() + '\n      <section class="hx-p hx-procs">', 1)
-    body = BODY.replace("@@HOMEHTML@@", _home.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
+    body = BODY.replace("@@HOMEHTML@@", _home.replace("@@BWORD@@", _bw).replace("@@HXMARK@@", BRAND_MARK.replace("@@ID@@", "bm-hx"))).replace("@@HOMEJS@@", home.JS).replace("@@GROUPSJS@@", GROUPS_JS).replace("@@ACTJS@@", activity.JS).replace("@@CHATJS@@", chatui.JS + "\n" + pinsui.JS).replace("@@PINSHTML@@", pinsui.HTML).replace("@@CHATHTML@@", chatui.HTML).replace("@@THEMEJS@@", themes.JS).replace("@@UI2JS@@", ui2.JS).replace("@@MVJS@@", multiview.JS).replace("@@MVHTML@@", multiview.HTML).replace("@@I_multi@@", multiview.ICON).replace("@@HOST@@", host).replace("@@HOSTLABEL@@", label) \
         .replace("@@OPTJS@@", _opt_js()).replace("@@SINGLE@@", "1" if single else "").replace("@@HOSTNAME@@", html.escape(_socket.gethostname(), quote=True)) \
         .replace("@@TITLE@@", html.escape(TITLE)).replace("@@SAFETYHTML@@", safetyui.HTML).replace("@@SAFETYJS@@", safetyui.JS) \
         .replace("@@WDHTML@@", workdirsui.HTML).replace("@@WDJS@@", workdirsui.JS) \
@@ -1343,7 +1349,7 @@ def page(host, head_extra=""):
             + head_extra +
             '<title>%s &middot; %s</title>\n<style>' % (html.escape(TITLE), label)
             + CSS + activity.CSS + CSS_AFTER + chatui.CSS + MS_CSS + BRAND_CSS + GROUPS_CSS + '</style>\n<style id="skNeon">' + _nskin
-            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + _cfg_css + settingsui.CSS + statsui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
+            + '</style>\n<style>' + _ntail + home.CSS + ui2.CSS + multiview.CSS + safetyui.CSS + workdirsui.CSS + updatesui.CSS + pinsui.CSS + _cfg_css + settingsui.CSS + statsui.CSS + themes.CSS + '</style>\n<script>' + owner_js() + themes.HEAD_JS + '</script>\n</head>' + body)
 
 
 # overrides for activity.CSS (it is included after CSS): readable card text, hierarchy, big tap targets

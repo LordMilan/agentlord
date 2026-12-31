@@ -14,6 +14,7 @@ config/*.tmp
 alerts/config.json
 /people.json
 dashboard/.dash-token
+dashboard/.laptop-remote-token
 *.rejected
 *.rejected.*
 # --- runtime state, cursors, caches ---
